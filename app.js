@@ -14,7 +14,6 @@ const __dirname = path.dirname(__filename);
 import authRoutes from './routes/authRoutes.js';
 import itemRoutes from './routes/itemRoutes.js';
 import purchaseRoutes from './routes/purchaseRoutes.js';
-import ratingRoutes from './routes/ratingRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import servicesRoutes from './routes/servicesRoutes.js';
 import accountRoutes from './routes/accountRoutes.js';
@@ -118,18 +117,34 @@ const requireAdmin = async (req, res, next) => {
     }
 };
 
+// ¿La cuenta es la de administrador? (ID 1)
+async function esAdmin(username) {
+    const [rows] = await authPool.execute(
+        'SELECT id FROM account WHERE username = ?',
+        [username]
+    );
+    return rows.length > 0 && rows[0].id === 1;
+}
+
+// Va antes de las rutas de /api/admin: cualquier jugador con sesión puede preguntar si es admin.
+app.get('/api/admin/check', requireAuth, async (req, res) => {
+    try {
+        res.json({ isAdmin: await esAdmin(req.session.user.username) });
+    } catch (error) {
+        console.error('Error verificando admin:', error);
+        res.status(500).json({ error: 'Error del servidor' });
+    }
+});
+
 // Usar rutas
 app.use('/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/purchase', purchaseRoutes);
-app.use('/api/ratings', ratingRoutes);
 app.use('/api/admin', requireAdmin, adminRoutes);
 app.use('/api/services', requireAuth, servicesRoutes);
 app.use('/api/account', requireAuth, accountRoutes);
 
 // Servir archivos estáticos
-app.use('/css', express.static(path.join(__dirname, 'public/css')));
-app.use('/js', express.static(path.join(__dirname, 'public/js')));
 app.use('/icons', express.static(path.join(__dirname, 'public/icon_images')));
 app.use('/tooltips', express.static(path.join(__dirname, 'public/tooltips')));
 app.get('/favicon.ico', (req, res) => {
@@ -137,15 +152,6 @@ app.get('/favicon.ico', (req, res) => {
 });
 app.get('/servicios', requireAuth, (req, res) => {
     res.sendFile(path.join(__dirname, 'views/services.html'));
-});
-
-// Ruta principal redirige a tienda o login
-app.get('/', (req, res) => {
-    if (req.session.user) {
-        res.redirect('/tienda');
-    } else {
-        res.redirect('/auth/login');
-    }
 });
 
 app.get('/api/user', requireAuth, (req, res) => {
@@ -159,36 +165,16 @@ app.get('/tienda', requireAuth, (req, res) => {
     res.sendFile(path.join(__dirname, 'views/tienda.html'));
 });
 
-// Ruta del panel admin (protegida)
-app.get('/admin', requireAdmin, (req, res) => {
-    res.sendFile(path.join(__dirname, 'views/admin.html'));
-});
-
-app.get('/api/admin/check', requireAuth, async (req, res) => {
+// Ruta del panel admin (protegida): sin sesión lleva al login; sin permisos, a la tienda
+app.get('/admin', requireAuth, async (req, res) => {
     try {
-        const username = req.session.user.username;
-        const [rows] = await authPool.execute(
-            'SELECT id FROM account WHERE username = ?',
-            [username]
-        );
-
-        const isAdmin = rows.length > 0 && rows[0].id === 1;
-        res.json({ isAdmin });
+        if (!(await esAdmin(req.session.user.username))) {
+            return res.redirect('/tienda');
+        }
+        res.sendFile(path.join(__dirname, 'views/admin.html'));
     } catch (error) {
-        console.error('Error verificando admin:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
-// Ruta de prueba de conexión a BD (solo admin; no muestra detalles del error al navegador)
-app.get('/test-db', requireAdmin, async (req, res) => {
-    try {
-        const { worldPool } = database;
-        const [rows] = await worldPool.execute('SELECT 1 + 1 AS result');
-        res.json({ message: 'Conexión a BD exitosa', result: rows[0].result });
-    } catch (error) {
-        console.error('Error en /test-db:', error);
-        res.status(500).json({ error: 'No se pudo conectar a la base de datos (revisa la consola del portal)' });
+        console.error('Error abriendo el panel admin:', error);
+        res.status(500).send('Error del servidor');
     }
 });
 
@@ -200,6 +186,5 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log('  • Tienda: http://localhost:' + PORT + '/tienda (requiere login)');
     console.log('  • Servicios: http://localhost:' + PORT + '/servicios (requiere login)');
     console.log('  • Admin: http://localhost:' + PORT + '/admin (solo ID 1)');
-    console.log('  • Test DB: http://localhost:' + PORT + '/test-db (solo admin)');
     console.log('  • Tooltips: http://localhost:' + PORT + '/tooltips/ (imágenes estáticas)');
 });

@@ -1,0 +1,153 @@
+import { useState, type FormEvent } from 'react';
+import { LuHistory } from 'react-icons/lu';
+import { endpoints, mensajeDe } from '../lib/api';
+import { useAsync } from '../lib/hooks';
+import { Aviso, Dialog, Giro, Tokens, Vacio } from '../ui/ui';
+import { PasswordInput, Requisitos } from '../ui/password';
+
+type Tab = 'datos' | 'clave' | 'historial';
+
+export function AccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [tab, setTab] = useState<Tab>('datos');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog open={open} onClose={onClose} title="Mi cuenta" wide locked={busy}>
+      <div className="segmentos" role="tablist" aria-label="Secciones de la cuenta">
+        {([['datos', 'Datos'], ['clave', 'Contraseña'], ['historial', 'Servicios comprados']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+      {tab === 'datos' && <Datos />}
+      {tab === 'clave' && <CambiarClave onBusy={setBusy} />}
+      {tab === 'historial' && <Historial />}
+    </Dialog>
+  );
+}
+
+function Datos() {
+  const { data, error, loading } = useAsync(endpoints.accountInfo);
+  if (loading) return <div style={{ padding: 'var(--s-5) 0' }}><Giro label="Cargando tu cuenta" /></div>;
+  if (error || !data) return <Aviso kind="error">No pudimos cargar tu cuenta. {error?.message}</Aviso>;
+
+  const silenciado = data.mutetime !== 'No silenciado' && data.mutetime !== 'Silencio expirado';
+  return (
+    <div style={{ display: 'grid', gap: 'var(--s-4)' }}>
+      {silenciado && (
+        <Aviso kind="atencion">
+          Tu cuenta está silenciada: {data.mutetime}. Motivo: {data.mutereason}. Aplicado por {data.muteby}.
+        </Aviso>
+      )}
+      <dl className="datos">
+        <dt>Usuario</dt><dd>{data.username}</dd>
+        <dt>Estado</dt><dd>{data.online}</dd>
+        <dt>Cuenta creada</dt><dd>{data.joindate}</dd>
+        <dt>Tiempo jugado</dt><dd>{data.totaltime}</dd>
+        <dt>Expansión</dt><dd>{data.expansion}</dd>
+        <dt>Sistema</dt><dd>{data.os}</dd>
+        <dt>Última IP</dt><dd>{data.last_ip}</dd>
+      </dl>
+    </div>
+  );
+}
+
+function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
+  const [actual, setActual] = useState('');
+  const [nueva, setNueva] = useState('');
+  const [repetir, setRepetir] = useState('');
+  const [error, setError] = useState<{ campo?: 'actual' | 'nueva'; msg: string } | null>(null);
+  const [estado, setEstado] = useState<'editando' | 'enviando' | 'listo'>('editando');
+
+  const largo = nueva.length >= 8;
+  const coincide = nueva.length > 0 && nueva === repetir;
+  const valido = actual.length > 0 && largo && coincide;
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (!valido) return;
+    setError(null);
+    setEstado('enviando');
+    onBusy(true);
+    try {
+      await endpoints.changePassword(actual, nueva, repetir);
+      setEstado('listo');
+      setTimeout(() => { location.href = '/auth/logout'; }, 2500);
+    } catch (err) {
+      const msg = mensajeDe(err);
+      setEstado('editando');
+      onBusy(false);
+      if (/actual es incorrecta/i.test(msg)) setError({ campo: 'actual', msg: 'La contraseña actual no es correcta.' });
+      else setError({ msg });
+    }
+  }
+
+  if (estado === 'listo') {
+    return (
+      <Aviso kind="ok">
+        Contraseña cambiada. Ya funciona en el juego y en la tienda. Te llevamos al inicio de sesión para que entres con la nueva.
+      </Aviso>
+    );
+  }
+
+  return (
+    <form onSubmit={enviar} style={{ display: 'grid', gap: 'var(--s-4)' }} noValidate>
+      <p className="texto-guia">La nueva contraseña reemplaza la del juego y la de la tienda. Al guardarla se cerrará tu sesión.</p>
+      <div className="campo">
+        <label className="campo-etiqueta" htmlFor="clave-actual">Contraseña actual</label>
+        <PasswordInput id="clave-actual" autoComplete="current-password" value={actual} onChange={(e) => { setActual(e.target.value); setError(null); }} invalid={error?.campo === 'actual'} aria-describedby={error?.campo === 'actual' ? 'clave-actual-error' : undefined} />
+        {error?.campo === 'actual' && <p className="campo-error" id="clave-actual-error">{error.msg}</p>}
+      </div>
+      <div className="campo">
+        <label className="campo-etiqueta" htmlFor="clave-nueva">Contraseña nueva</label>
+        <PasswordInput id="clave-nueva" autoComplete="new-password" value={nueva} onChange={(e) => setNueva(e.target.value)} aria-describedby="clave-reqs" />
+      </div>
+      <div className="campo">
+        <label className="campo-etiqueta" htmlFor="clave-repetir">Repite la contraseña nueva</label>
+        <PasswordInput id="clave-repetir" autoComplete="new-password" value={repetir} onChange={(e) => setRepetir(e.target.value)} invalid={repetir.length > 0 && !coincide} aria-describedby="clave-reqs" />
+      </div>
+      <Requisitos id="clave-reqs" items={[{ ok: largo, text: 'Al menos 8 caracteres' }, { ok: coincide, text: 'Las dos contraseñas coinciden' }]} />
+      {error && !error.campo && <Aviso kind="error">{error.msg}</Aviso>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <button type="submit" className="btn btn-primario" disabled={!valido || estado === 'enviando'}>
+          {estado === 'enviando' ? <Giro label="Guardando" /> : 'Guardar contraseña'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function fecha(v: unknown) {
+  if (!v) return '';
+  const d = new Date(String(v));
+  return isNaN(+d) ? String(v) : d.toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function Historial() {
+  const { data, error, loading } = useAsync(endpoints.servicePurchases);
+  if (loading) return <div style={{ padding: 'var(--s-5) 0' }}><Giro label="Cargando historial" /></div>;
+  if (error) return <Aviso kind="error">No pudimos cargar tu historial. {error.message}</Aviso>;
+  if (!data?.length) {
+    return (
+      <Vacio icon={<LuHistory />} title="Aún no compraste servicios">
+        <a href="/servicios">Ver servicios disponibles</a>
+      </Vacio>
+    );
+  }
+  return (
+    <ul className="historial">
+      {data.map((p, i) => {
+        const personaje = p.character_name as string | undefined;
+        const costo = p.price_paid as number | undefined;
+        const cuando = fecha(p.completed_at ?? p.created_at);
+        return (
+          <li key={i}>
+            <div>
+              <strong>{p.service_name}</strong>
+              <span className="texto-meta">{personaje ? `Para ${personaje}` : ''}{personaje && cuando ? ', ' : ''}{cuando}</span>
+            </div>
+            {costo != null && <Tokens value={Number(costo)} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

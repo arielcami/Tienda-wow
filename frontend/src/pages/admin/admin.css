@@ -1,0 +1,61 @@
+/* Resumen: cuatro cifras de control, alineadas como un libro de cuentas. */
+.resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 var(--s-6); border-radius: var(--r-panel); border: 1px solid var(--linea-fuerte); background: linear-gradient(180deg, rgb(38 27 19 / 0.9), rgb(20 14 10 / 0.9)); box-shadow: inset 0 1px 0 rgb(255 230 150 / 0.08); }
+.resumen > div { padding: var(--s-4) var(--s-5); display: grid; gap: var(--s-1); }
+.resumen > div + div { border-left: 1px solid var(--linea); }
+.resumen dt { color: var(--texto-2); font-size: var(--t-14); }
+.resumen dd { margin: 0; font-family: var(--f-display); font-size: var(--t-36); font-weight: 700; line-height: 1.1; color: var(--oro-claro); text-shadow: 0 0 20px rgb(255 190 0 / 0.35); }
+.resumen dd .tokens { font-weight: 500; }
+
+.barra-admin { display: flex; gap: var(--s-3); margin-bottom: var(--s-4); flex-wrap: wrap; }
+
+.tabla-marco { overflow-x: auto; border: 1px solid var(--linea-fuerte); border-radius: var(--r-panel); background: rgb(16 11 8 / 0.88); }
+.tabla { width: 100%; border-collapse: collapse; font-size: var(--t-14); }
+.tabla th { text-align: left; font-family: var(--f-display); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: var(--t-14); color: var(--oro); padding: var(--s-3) var(--s-4); background: linear-gradient(180deg, #2c2017, #1d140e); border-bottom: 1px solid var(--linea-fuerte); white-space: nowrap; }
+.tabla td { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--linea); vertical-align: middle; }
+.tabla tbody tr:last-child td { border-bottom: 0; }
+.tabla tbody tr:hover td { background: rgb(255 209 0 / 0.05); }
+.tabla tr[data-inactivo] .celda-objeto { opacity: 0.55; }
+.tabla .der { text-align: right; }
+.celda-objeto { display: flex; gap: var(--s-3); align-items: center; min-width: 16rem; }
+.celda-objeto > div { display: grid; gap: 1px; }
+.celda-objeto strong { font-weight: 600; font-size: var(--t-16); }
+.valor-mini { display: inline-flex; align-items: center; gap: 3px; margin-left: var(--s-3); color: var(--texto-2); }
+.valor-mini svg { width: 0.8rem; height: 0.8rem; color: var(--bronce); fill: currentColor; }
+.estado { display: inline-flex; align-items: center; gap: 0.4em; white-space: nowrap; }
+.estado::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 50%; }
+.estado.on { color: var(--ok); }
+.estado.on::before { background: var(--ok); }
+.estado.off { color: var(--texto-2); }
+.estado.off::before { background: var(--texto-3); }
+.acciones { display: flex; gap: var(--s-1); justify-content: flex-end; }
+
+/* Editor */
+.formulario { display: grid; gap: var(--s-5); }
+.dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: start; }
+.zona-imagen {
+  display: grid; gap: var(--s-3); justify-items: center; padding: var(--s-4);
+  border: 1px dashed var(--linea-fuerte); border-radius: var(--r-control); background: rgb(5 12 24 / 0.4);
+  transition: border-color var(--rapido) var(--ease), background-color var(--rapido) var(--ease);
+}
+.zona-imagen[data-arrastrando] { border-color: var(--oro); background: var(--acento-velo); box-shadow: 0 0 24px -6px rgb(255 190 0 / 0.5); }
+.zona-vacia { display: grid; justify-items: center; gap: var(--s-1); padding: var(--s-4) 0 0; text-align: center; color: var(--texto); font-size: var(--t-14); }
+.zona-vacia svg { width: 1.75rem; height: 1.75rem; color: var(--texto-2); margin-bottom: var(--s-2); }
+.zona-preview { max-height: 18rem; width: auto; border-radius: 4px; }
+.zona-acciones { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: center; }
+.progreso { height: 4px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.progreso span { display: block; height: 100%; background: var(--acento); transition: width var(--rapido) linear; }
+.pie-acciones { display: flex; gap: var(--s-3); justify-content: flex-end; }
+
+@media (max-width: 56rem) {
+  .resumen { grid-template-columns: 1fr 1fr; }
+  .resumen > div:nth-child(3) { border-left: 0; }
+  .resumen > div:nth-child(n + 3) { border-top: 1px solid var(--linea); }
+}
+@media (max-width: 36rem) {
+  .dos-columnas { grid-template-columns: 1fr; }
+  .barra-admin .segmentos { min-width: 0 !important; width: 100%; }
+}
+@media (max-width: 36rem) {
+  .resumen dd { font-size: var(--t-24); }
+  .resumen > div { padding: var(--s-3) var(--s-4); }
+}

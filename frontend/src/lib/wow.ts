@@ -1,0 +1,50 @@
+// Datos del juego (3.3.5a) en español, con género gramatical cuando el backend lo envía.
+
+const clases: Record<number, [string, string]> = {
+  1: ['Guerrero', 'Guerrera'], 2: ['Paladín', 'Paladín'], 3: ['Cazador', 'Cazadora'], 4: ['Pícaro', 'Pícara'],
+  5: ['Sacerdote', 'Sacerdotisa'], 6: ['Caballero de la Muerte', 'Caballero de la Muerte'], 7: ['Chamán', 'Chamán'],
+  8: ['Mago', 'Maga'], 9: ['Brujo', 'Bruja'], 11: ['Druida', 'Druida'],
+};
+
+const razas: Record<number, [string, string]> = {
+  1: ['Humano', 'Humana'], 2: ['Orco', 'Orco'], 3: ['Enano', 'Enana'], 4: ['Elfo de la noche', 'Elfa de la noche'],
+  5: ['No-muerto', 'No-muerta'], 6: ['Tauren', 'Tauren'], 7: ['Gnomo', 'Gnoma'], 8: ['Trol', 'Trol'],
+  10: ['Elfo de sangre', 'Elfa de sangre'], 11: ['Draenei', 'Draenei'],
+};
+
+// Colores oficiales de clase: ayudan a reconocer al personaje de un vistazo.
+const coloresClase: Record<number, string> = {
+  1: '#C69B6D', 2: '#F48CBA', 3: '#AAD372', 4: '#FFF468', 5: '#FFFFFF', 6: '#C41E3A', 7: '#0070DD', 8: '#3FC7EB', 9: '#8788EE', 11: '#FF7C0A',
+};
+
+const ALIANZA = new Set([1, 3, 4, 7, 11]);
+
+export function nombreClase(id: number, genero = 0) {
+  return clases[id]?.[genero === 1 ? 1 : 0] ?? `Clase ${id}`;
+}
+export function nombreRaza(id: number, genero = 0) {
+  return razas[id]?.[genero === 1 ? 1 : 0] ?? `Raza ${id}`;
+}
+export function colorClase(id: number) {
+  return coloresClase[id] ?? 'var(--texto)';
+}
+export function faccion(raza: number): 'Alianza' | 'Horda' {
+  return ALIANZA.has(raza) ? 'Alianza' : 'Horda';
+}
+
+/** El dinero del juego se guarda en cobre: 1 oro = 10 000 cobre. */
+export function oro(cobre: number) {
+  return Math.floor((cobre || 0) / 10000).toLocaleString('es');
+}
+
+export const ICONO_VACIO = '/icons/inv_misc_questionmark.jpg';
+
+export function estrellas(stars: number | string) {
+  const n = Number(stars) || 0;
+  return n > 0 ? n.toLocaleString('es', { maximumFractionDigits: 1 }) : null;
+}
+
+export function n(num: number) {
+  return (Number(num) || 0).toLocaleString('es');
+}
+

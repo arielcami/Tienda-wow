@@ -1,0 +1,93 @@
+.portada { position: relative; min-height: min(100svh, 60rem); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+
+/* Héroe centrado: el nombre del servidor en oro, sobre el círculo rúnico. */
+.heroe {
+  position: relative; display: grid; justify-items: center; align-content: center; text-align: center;
+  gap: var(--s-4); padding: var(--s-7) var(--s-5) var(--s-9);
+}
+.heroe > *:not(.heroe-runas) { position: relative; z-index: 1; }
+.heroe-runas { position: absolute; left: 50%; top: 46%; width: min(52rem, 125vw); aspect-ratio: 1; translate: -50% -50%; opacity: 0.75; animation: encender 2.4s var(--ease) both; }
+@keyframes encender { from { opacity: 0; transform: scale(0.9) rotate(-20deg); } }
+
+.heroe-titulo {
+  font-family: var(--f-display); font-weight: 700; text-transform: uppercase;
+  font-size: clamp(3.5rem, 13vw, 10rem); line-height: 0.9; letter-spacing: 0.06em; padding-left: 0.06em;
+  background: linear-gradient(180deg, #fffbe6 0%, #ffe680 30%, #ffd100 52%, #c98a00 74%, #7a4a00 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 0 #3d2300) drop-shadow(0 6px 0 rgb(0 0 0 / 0.5)) drop-shadow(0 0 40px rgb(255 170 0 / 0.45));
+  animation: forjar 1.4s var(--ease) both;
+}
+@keyframes forjar { from { opacity: 0; letter-spacing: 0.3em; filter: blur(10px) drop-shadow(0 0 80px rgb(255 170 0 / 1)); } }
+.heroe-separador { width: min(28rem, 80vw); animation: aparecer-suave 0.9s 0.5s var(--ease) both; }
+.heroe-lema { font-family: var(--f-display); font-style: italic; font-size: clamp(var(--t-24), 3vw, var(--t-36)); color: var(--texto); text-shadow: 0 2px 12px rgb(0 0 0 / 0.9); animation: aparecer-suave 0.9s 0.65s var(--ease) both; }
+.heroe-bajada { font-size: var(--t-18); line-height: 1.55; color: var(--texto-2); max-width: 36em; text-shadow: 0 1px 8px rgb(0 0 0 / 0.9); animation: aparecer-suave 0.9s 0.8s var(--ease) both; }
+.heroe-acciones { display: flex; gap: var(--s-3); flex-wrap: wrap; justify-content: center; margin-top: var(--s-3); animation: aparecer-suave 0.9s 0.95s var(--ease) both; }
+.btn-grande { --alto: 3.25rem; padding: 0 var(--s-6); font-size: var(--t-18); }
+@keyframes aparecer-suave { from { opacity: 0; transform: translateY(8px); } }
+
+/* Secciones */
+.seccion { position: relative; max-width: var(--ancho); margin: 0 auto; padding: var(--s-8) var(--s-5); display: grid; gap: var(--s-5); justify-items: center; }
+.seccion > .separador { width: min(20rem, 70vw); margin-bottom: var(--s-4); }
+.seccion-titulo {
+  font-family: var(--f-display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; text-align: center;
+  font-size: clamp(var(--t-36), 4.5vw, var(--t-48)); line-height: 1.05;
+  background: linear-gradient(180deg, #fff7cf 0%, #ffe066 38%, #ffc400 55%, #b97c00 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 #3d2300) drop-shadow(0 0 22px rgb(255 170 0 / 0.3));
+}
+
+/* Los tres pasos son una secuencia: numerales en rombos dorados. */
+.pasos-portada { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); width: 100%; }
+.paso { height: 100%; border-radius: var(--r-panel); padding: var(--s-8) var(--s-5) var(--s-6); display: grid; gap: var(--s-3); align-content: start; justify-items: start; margin-top: 1.75rem; }
+.paso > *:not(.esq) { position: relative; z-index: 2; }
+.paso p { color: var(--texto-2); }
+.paso-numero {
+  position: absolute !important; top: -1.75rem; left: 50%; translate: -50% 0;
+  width: 3.5rem; height: 3.5rem; transform: rotate(45deg); display: grid; place-items: center; border-radius: 6px;
+  background: linear-gradient(135deg, #fff1a6, #ffd100 45%, #a36c00); border: 1px solid #6b4600;
+  box-shadow: 0 0 0 4px rgb(12 8 6 / 0.9), 0 0 0 5px rgb(255 209 0 / 0.5), 0 0 30px rgb(255 190 0 / 0.5);
+}
+.paso-numero > span { transform: rotate(-45deg); font-family: var(--f-display); font-weight: 700; font-size: var(--t-24); color: #2b1800; }
+.paso code, .seccion code { font-family: var(--f-code); font-size: 0.88em; color: var(--oro-claro); background: rgb(255 209 0 / 0.08); border: 1px solid var(--linea); padding: 0.05em 0.35em; border-radius: 3px; }
+
+.realmlist {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border-radius: var(--r-control);
+  background: rgb(5 3 2 / 0.85); border: 1px solid var(--linea-fuerte); box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.6), 0 0 20px -8px rgb(255 190 0 / 0.5);
+}
+.realmlist code { background: none !important; border: 0 !important; padding: 0 !important; font-size: var(--t-14) !important; color: var(--oro) !important; overflow-x: auto; white-space: nowrap; }
+
+.tienda-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); width: 100%; }
+.oferta { border-radius: var(--r-panel); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: flex-start; }
+.oferta > *:not(.esq) { position: relative; z-index: 2; }
+.oferta > div { display: grid; gap: var(--s-2); }
+.oferta p { color: var(--texto-2); max-width: 46ch; }
+.oferta-icono {
+  flex: none; width: 4rem; height: 4rem; border-radius: var(--r-ranura); display: grid; place-items: center; color: var(--q);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--q) 40%, #000), #060403 80%);
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--q), 0 0 26px -4px var(--q);
+}
+.oferta-icono svg { width: 1.9rem; height: 1.9rem; filter: drop-shadow(0 0 8px var(--q)); }
+.tienda-cta { margin-top: var(--s-3); }
+
+.pie { max-width: var(--ancho); margin: 0 auto; padding: var(--s-7) var(--s-5) var(--s-7); display: grid; gap: var(--s-5); }
+.pie-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.pie-links { display: flex; gap: var(--s-5); font-size: var(--t-14); }
+.pie-legal { max-width: 70ch; font-size: var(--t-12); color: var(--texto-3); }
+
+@media (max-width: 56rem) {
+  .pasos-portada, .tienda-columnas { grid-template-columns: 1fr; gap: var(--s-6); }
+}
+@media (max-width: 30rem) {
+  .heroe-acciones { width: 100%; }
+  .heroe-acciones .btn { flex: 1; padding: 0 var(--s-3); }
+  .pub-nav .btn-fantasma { display: none; }
+  .oferta { flex-direction: column; }
+  .seccion { padding: var(--s-7) var(--s-4); }
+}
+
+/* El bloque del realmlist no debe ensanchar la tarjeta: se ajusta y, si no cabe, se desplaza. */
+.pasos-portada > li { min-width: 0; }
+.paso { grid-template-columns: minmax(0, 1fr); }
+.realmlist { min-width: 0; max-width: 100%; }
+.realmlist code { min-width: 0; flex: 1; }

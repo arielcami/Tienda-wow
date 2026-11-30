@@ -12,50 +12,12 @@ const requireAuth = (req, res, next) => {
     }
 };
 
-router.get('/categories', requireAuth, async (req, res) => {
-    try {
-        const categories = await ServiceModel.getServiceCategories();
-        res.json({ categories });
-    } catch (error) {
-        console.error('Error obteniendo categorías:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
 router.get('/all', requireAuth, async (req, res) => {
     try {
         const services = await ServiceModel.getAllServices();
         res.json({ services });
     } catch (error) {
         console.error('Error obteniendo servicios:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
-router.get('/by-category/:category', requireAuth, async (req, res) => {
-    try {
-        const { category } = req.params;
-        const { limit } = req.query;
-        const services = await ServiceModel.getServicesByCategory(category, limit);
-        res.json({ services });
-    } catch (error) {
-        console.error('Error obteniendo servicios por categoría:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
-router.get('/details/:serviceId', requireAuth, async (req, res) => {
-    try {
-        const { serviceId } = req.params;
-        const service = await ServiceModel.getServiceDetails(serviceId);
-
-        if (!service) {
-            return res.status(404).json({ error: 'Servicio no encontrado' });
-        }
-
-        res.json({ service });
-    } catch (error) {
-        console.error('Error obteniendo detalles del servicio:', error);
         res.status(500).json({ error: 'Error del servidor' });
     }
 });
@@ -123,24 +85,36 @@ router.post('/purchase', requireAuth, async (req, res) => {
 router.get('/purchases', requireAuth, async (req, res) => {
     try {
         const accountId = req.session.user.accountId;
-        const connection = await database.charactersPool.getConnection();
 
-        try {
-            const [purchases] = await connection.execute(
-                `SELECT sp.*, s.name as service_name, s.service_type
-                 FROM aa_tienda_service_purchases sp
-                 JOIN aa_tienda_services s ON sp.service_id = s.id
-                 WHERE sp.accountId = ?
-                 ORDER BY sp.purchased_at DESC
-                 LIMIT 50`,
-                [accountId]
-            );
+        // Las compras se guardan en la base de personajes, pero el catálogo de
+        // servicios (aa_tienda_services) vive en world: se consultan por separado.
+        const [purchases] = await database.charactersPool.execute(
+            `SELECT id, service_id, character_guid, character_name, price_paid, status, completed_at, created_at
+             FROM aa_tienda_service_purchases
+             WHERE accountId = ?
+             ORDER BY created_at DESC
+             LIMIT 50`,
+            [accountId]
+        );
 
-            res.json({ purchases });
-
-        } finally {
-            connection.release();
+        if (purchases.length === 0) {
+            return res.json({ purchases: [] });
         }
+
+        const serviceIds = [...new Set(purchases.map((p) => p.service_id))];
+        const [services] = await database.worldPool.query(
+            'SELECT id, name, service_type FROM aa_tienda_services WHERE id IN (?)',
+            [serviceIds]
+        );
+        const servicesById = new Map(services.map((s) => [s.id, s]));
+
+        res.json({
+            purchases: purchases.map((p) => ({
+                ...p,
+                service_name: servicesById.get(p.service_id)?.name ?? 'Servicio retirado',
+                service_type: servicesById.get(p.service_id)?.service_type ?? null
+            }))
+        });
 
     } catch (error) {
         console.error('Error obteniendo compras:', error);

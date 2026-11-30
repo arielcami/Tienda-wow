@@ -66,17 +66,6 @@ class AuthModel {
         }
     }
 
-    // Obtener personajes de la cuenta
-    static async getCharacters(accountId) {
-        try {
-            const [rows] = await charactersPool.execute(`SELECT guid, name, race, class, gender, level FROM characters WHERE account = ? ORDER BY name`, [accountId]);
-            return rows;
-        } catch (error) {
-            console.error('Error obteniendo personajes:', error);
-            return [];
-        }
-    }
-
     // Obtener tokens del usuario
     static async getUserTokens(accountId) {
         try {

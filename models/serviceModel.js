@@ -18,30 +18,6 @@ const MAX_MONEY_COPPER = 2147483647;
 
 class ServiceModel {
 
-    static async getServicesByCategory(category, limit = 50) {
-        try {
-            const limitNumber = parseInt(limit);
-            const validLimit = isNaN(limitNumber) || limitNumber <= 0 ? 50 : limitNumber;
-
-            const query = `
-                SELECT id, name, description, token_cost, service_type, category,
-                       at_login_flag, gold_amount, level_amount, required_level,
-                       max_level, is_active, times
-                FROM aa_tienda_services 
-                WHERE is_active = 1 AND category = ?
-                ORDER BY name
-                LIMIT ${validLimit}
-            `;
-
-            const [services] = await worldPool.execute(query, [category]);
-            return services;
-
-        } catch (error) {
-            console.error('Error obteniendo servicios por categoría:', error);
-            return [];
-        }
-    }
-
     static async getCharacters(accountId) {
         try {
             const [characters] = await charactersPool.execute(
@@ -100,19 +76,6 @@ class ServiceModel {
         } catch (error) {
             console.error('Error verificando propiedad del personaje:', error);
             return null;
-        }
-    }
-
-    static async isCharacterOnline(characterGuid) {
-        try {
-            const [result] = await charactersPool.execute(
-                'SELECT online FROM characters WHERE guid = ?',
-                [characterGuid]
-            );
-            return result.length > 0 ? result[0].online === 1 : false;
-        } catch (error) {
-            console.error('Error verificando estado online:', error);
-            return true;
         }
     }
 
@@ -476,17 +439,6 @@ class ServiceModel {
         }
     }
 
-    static async getServiceCategories() {
-        try {
-            const [categories] = await worldPool.execute(
-                'SELECT DISTINCT category FROM aa_tienda_services WHERE is_active = 1 ORDER BY category'
-            );
-            return categories.map(cat => cat.category);
-        } catch (error) {
-            console.error('Error obteniendo categorías de servicios:', error);
-            return [];
-        }
-    }
 }
 
 export default ServiceModel;

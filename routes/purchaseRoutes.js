@@ -12,17 +12,6 @@ const requireAuth = (req, res, next) => {
     }
 };
 
-// Obtener personajes del usuario
-router.get('/characters', requireAuth, async (req, res) => {
-    try {
-        const characters = await ItemModel.getCharacters(req.session.user.accountId);
-        res.json({ characters });
-    } catch (error) {
-        console.error('Error obteniendo personajes:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
 // Validar compra (sin ejecutarla todavía)
 router.post('/validate', requireAuth, async (req, res) => {
     try {

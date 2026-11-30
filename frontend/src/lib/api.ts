@@ -1,0 +1,165 @@
+// Cliente único para hablar con el backend actual. No inventa endpoints:
+// cada función de abajo corresponde 1:1 a una ruta que ya existe en el portal.
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Options = { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal };
+
+function irAlLogin() {
+  location.href = '/auth/login';
+}
+
+export async function api<T = any>(url: string, opts: Options = {}): Promise<T> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' };
+  let body: BodyInit | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.body);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method: opts.method ?? (body ? 'POST' : 'GET'), headers, body, credentials: 'same-origin', signal: opts.signal });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    throw new ApiError('No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.', 0);
+  }
+
+  // Algunas rutas protegidas redirigen al login cuando la sesión expiró.
+  if (res.redirected && new URL(res.url).pathname.startsWith('/auth/login')) {
+    irAlLogin();
+    throw new ApiError('Tu sesión terminó. Inicia sesión de nuevo.', 401);
+  }
+
+  const esJson = (res.headers.get('content-type') || '').includes('application/json');
+  const data = esJson ? await res.json().catch(() => null) : null;
+
+  if (res.status === 401) {
+    irAlLogin();
+    throw new ApiError('Tu sesión terminó. Inicia sesión de nuevo.', 401);
+  }
+  if (!res.ok || (data && data.success === false)) {
+    throw new ApiError(data?.error || data?.message || `El servidor respondió con un error (${res.status}).`, res.status);
+  }
+  return data as T;
+}
+
+/** Subida con progreso (XHR), para las imágenes de tooltip del panel de administración. */
+export function uploadForm<T = any>(url: string, form: FormData, onProgress?: (pct: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onerror = () => reject(new ApiError('No hay conexión con el servidor.', 0));
+    xhr.onload = () => {
+      const data = xhr.response;
+      if (xhr.status >= 200 && xhr.status < 300 && data?.success !== false) resolve(data);
+      else reject(new ApiError(data?.error || data?.message || `Error ${xhr.status}`, xhr.status));
+    };
+    xhr.send(form);
+  });
+}
+
+export function mensajeDe(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return 'Ocurrió un error inesperado.';
+}
+
+/* ----------------------------- Tipos del backend ----------------------------- */
+
+export type Item = {
+  entry: number;
+  name: string;
+  category: string | null;
+  icon_url?: string | null;
+  tooltip_image?: string | null;
+  token_cost: number;
+  times: number;
+  stars: number | string;
+  total_ratings: number;
+  estado?: number | string;
+};
+
+export type ItemCharacter = { guid: number; name: string; race: number; class: number; level: number };
+export type ServiceCharacter = ItemCharacter & { gender: number; online: number; money: number };
+
+export type Service = {
+  id: number;
+  name: string;
+  description: string | null;
+  token_cost: number;
+  service_type: string;
+  category: string | null;
+  at_login_flag?: number | null;
+  gold_amount?: number | null;
+  level_amount?: number | null;
+  required_level?: number | null;
+  max_level?: number | null;
+  times?: number;
+};
+
+export type AccountInfo = {
+  username: string;
+  online: string;
+  joindate: string;
+  last_ip: string;
+  expansion: string;
+  os: string;
+  totaltime: string;
+  mutetime: string;
+  mutereason: string;
+  muteby: string;
+};
+
+export type ServicePurchase = { service_name: string; service_type: string; purchased_at?: string; [k: string]: unknown };
+
+/* ------------------------------- Endpoints ------------------------------- */
+
+export const endpoints = {
+  user: () => api<{ username: string }>('/api/user'),
+  tokens: () => api<{ tokens: number }>('/api/items/user/tokens').then((r) => Number(r.tokens) || 0),
+  isAdmin: () => api<{ isAdmin: boolean }>('/api/admin/check').then((r) => !!r.isAdmin).catch(() => false),
+
+  items: () => api<{ items: Item[] }>('/api/items/all?limit=1000').then((r) => r.items || []),
+  validateItem: (characterGuid: number, itemEntry: number, characterName: string) =>
+    api<{ itemCost: number; itemName: string; currentTokens: number; characterName: string }>('/api/purchase/validate', {
+      body: { characterGuid, itemEntry, characterName },
+    }),
+  confirmItem: (characterGuid: number, itemEntry: number, characterName: string, rating: number) =>
+    api<{ newBalance: number; averageRating: string; message: string }>('/api/purchase/confirm', {
+      body: { characterGuid, itemEntry, characterName, rating },
+    }),
+
+  services: () => api<{ services: Service[] }>('/api/services/all').then((r) => r.services || []),
+  serviceCharacters: () => api<{ characters: ServiceCharacter[] }>('/api/services/characters').then((r) => r.characters || []),
+  validateService: (characterGuid: number, serviceId: number) => api('/api/services/validate', { body: { characterGuid, serviceId } }),
+  purchaseService: (characterGuid: number, serviceId: number, characterName: string) =>
+    api<{ newBalance: number; message?: string; serviceName: string }>('/api/services/purchase', {
+      body: { characterGuid, serviceId, characterName },
+    }),
+  servicePurchases: () => api<{ purchases: ServicePurchase[] }>('/api/services/purchases').then((r) => r.purchases || []),
+
+  accountInfo: () => api<{ account: AccountInfo }>('/api/account/info').then((r) => r.account),
+  changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
+    api<{ message: string }>('/api/account/change-password', { body: { currentPassword, newPassword, confirmPassword } }),
+
+  register: (username: string, password: string, confirmPassword: string) =>
+    api<{ message: string }>('/auth/register', { body: { username, password, confirmPassword } }),
+
+  admin: {
+    items: () => api<{ items: Item[] }>('/api/admin/items').then((r) => r.items || []),
+    save: (form: FormData, onProgress?: (p: number) => void) => uploadForm<{ message: string }>('/api/admin/items/with-image', form, onProgress),
+    deactivate: (entry: number) => api(`/api/admin/items/${entry}`, { method: 'DELETE' }),
+    reactivate: (entry: number) => api(`/api/admin/items/${entry}/reactivate`, { method: 'PUT' }),
+    removeTooltip: (entry: number) => api(`/api/admin/items/${entry}/remove-tooltip`, { method: 'DELETE' }),
+  },
+};
