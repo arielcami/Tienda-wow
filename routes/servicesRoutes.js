@@ -1,6 +1,7 @@
 import express from 'express';
 import ServiceModel from '../models/serviceModel.js';
 import database from '../config/database.js';
+import { listProfessions, professionFromDetails } from '../util/professions.js';
 
 const router = express.Router();
 
@@ -22,6 +23,11 @@ router.get('/all', requireAuth, async (req, res) => {
     }
 });
 
+// Profesiones que se pueden elegir en "Comprar profesión"
+router.get('/professions', requireAuth, (req, res) => {
+    res.json({ professions: listProfessions() });
+});
+
 router.get('/characters', requireAuth, async (req, res) => {
     try {
         const characters = await ServiceModel.getCharacters(req.session.user.accountId);
@@ -34,13 +40,14 @@ router.get('/characters', requireAuth, async (req, res) => {
 
 router.post('/validate', requireAuth, async (req, res) => {
     try {
-        const { characterGuid, serviceId } = req.body;
+        const { characterGuid, serviceId, profession } = req.body;
         const accountId = req.session.user.accountId;
 
         const validation = await ServiceModel.validateServicePurchase(
             accountId,
             characterGuid,
-            serviceId
+            serviceId,
+            { profession }
         );
 
         res.json(validation);
@@ -56,7 +63,7 @@ router.post('/validate', requireAuth, async (req, res) => {
 
 router.post('/purchase', requireAuth, async (req, res) => {
     try {
-        const { characterGuid, serviceId } = req.body;
+        const { characterGuid, serviceId, profession } = req.body;
         const accountId = req.session.user.accountId;
 
         const character = await ServiceModel.verifyCharacterOwnership(accountId, characterGuid);
@@ -68,7 +75,8 @@ router.post('/purchase', requireAuth, async (req, res) => {
         const result = await ServiceModel.completeServicePurchase(
             accountId,
             characterGuid,
-            serviceId
+            serviceId,
+            { profession }
         );
 
         res.json(result);
@@ -89,7 +97,7 @@ router.get('/purchases', requireAuth, async (req, res) => {
         // Las compras se guardan en la base de personajes, pero el catálogo de
         // servicios (aa_tienda_services) vive en world: se consultan por separado.
         const [purchases] = await database.charactersPool.execute(
-            `SELECT id, service_id, character_guid, character_name, price_paid, status, completed_at, created_at
+            `SELECT id, service_id, character_guid, character_name, price_paid, status, details, completed_at, created_at
              FROM aa_tienda_service_purchases
              WHERE accountId = ?
              ORDER BY created_at DESC
@@ -108,11 +116,13 @@ router.get('/purchases', requireAuth, async (req, res) => {
         );
         const servicesById = new Map(services.map((s) => [s.id, s]));
 
+        // details es interno: al navegador solo se le manda la profesión (si la compra es de profesión)
         res.json({
-            purchases: purchases.map((p) => ({
+            purchases: purchases.map(({ details, ...p }) => ({
                 ...p,
                 service_name: servicesById.get(p.service_id)?.name ?? 'Servicio retirado',
-                service_type: servicesById.get(p.service_id)?.service_type ?? null
+                service_type: servicesById.get(p.service_id)?.service_type ?? null,
+                profession_name: professionFromDetails(details)?.name ?? null
             }))
         });
 

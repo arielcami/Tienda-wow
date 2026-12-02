@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { LuBan, LuImagePlus, LuPackageOpen, LuPencil, LuPlus, LuRotateCcw, LuSearch, LuStar, LuTrash2 } from 'react-icons/lu';
-import { endpoints, mensajeDe, type Item } from '../../lib/api';
-import { useAsync, useDebounced } from '../../lib/hooks';
+import { LuBan, LuCheck, LuHammer, LuImagePlus, LuPackageOpen, LuPencil, LuPlus, LuRotateCcw, LuSearch, LuStar, LuTrash2, LuUndo2 } from 'react-icons/lu';
+import { endpoints, mensajeDe, type Item, type ProfessionPurchase, type ProfessionPurchaseStatus } from '../../lib/api';
+import { useAsync, useDebounced, useQueryParam } from '../../lib/hooks';
 import { estrellas, n } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Giro, Ranura, Sheet, Tokens, Vacio, useConfirm, useToast } from '../../ui/ui';
@@ -17,7 +17,21 @@ const CATEGORIAS = [
 
 const activo = (it: Item) => Number(it.estado) === 1;
 
+/** Dos vistas: objetos de la tienda (como antes) y compras de profesiones que un GM debe entregar. */
 function Admin() {
+  const [vista, setVista] = useQueryParam('vista');
+  return (
+    <>
+      <div className="segmentos pestanas-admin" role="tablist" aria-label="Secciones de administración">
+        <button type="button" role="tab" aria-selected={vista !== 'profesiones'} onClick={() => setVista('')}>Objetos de la tienda</button>
+        <button type="button" role="tab" aria-selected={vista === 'profesiones'} onClick={() => setVista('profesiones')}>Profesiones por entregar</button>
+      </div>
+      {vista === 'profesiones' ? <Profesiones /> : <Objetos />}
+    </>
+  );
+}
+
+function Objetos() {
   const items = useAsync(endpoints.admin.items);
   const toast = useToast();
   const confirm = useConfirm();
@@ -167,6 +181,138 @@ function Admin() {
         onSaved={async (msg) => { setEditando(null); toast({ kind: 'ok', title: msg }); await items.reload(); }}
         existe={(entry) => lista.some((i) => i.entry === entry)}
       />
+    </>
+  );
+}
+
+/* -------------------------- Profesiones por entregar -------------------------- */
+
+const ESTADOS: { id: ProfessionPurchaseStatus; label: string }[] = [
+  { id: 'pending', label: 'Pendientes' },
+  { id: 'completed', label: 'Entregadas' },
+  { id: 'cancelled', label: 'Canceladas' },
+];
+
+function fecha(v: string | null) {
+  if (!v) return '';
+  const d = new Date(v);
+  return isNaN(+d) ? v : d.toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function Profesiones() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [estado, setEstado] = useState<ProfessionPurchaseStatus>('pending');
+  const compras = useAsync(() => endpoints.admin.professionPurchases(estado), [estado]);
+  const [ocupado, setOcupado] = useState<number | null>(null);
+  const lista = compras.data ?? [];
+
+  async function entregar(c: ProfessionPurchase) {
+    const ok = await confirm({
+      title: `¿Marcar ${c.profession_name} como entregada?`,
+      body: `Hazlo después de darle la profesión a ${c.character_name} en el juego. El jugador la verá como entregada.`,
+      confirm: 'Marcar como entregada',
+    });
+    if (!ok) return;
+    await cerrar(c, () => endpoints.admin.deliverProfession(c.id));
+  }
+
+  async function cancelar(c: ProfessionPurchase) {
+    const ok = await confirm({
+      title: `¿Cancelar la compra de ${c.character_name}?`,
+      body: `Se devuelven ${n(c.price_paid)} tokens a la cuenta ${c.account_name} y la compra de ${c.profession_name} queda cancelada. No se puede deshacer.`,
+      confirm: 'Cancelar y devolver tokens',
+      cancel: 'Volver',
+      danger: true,
+    });
+    if (!ok) return;
+    await cerrar(c, () => endpoints.admin.cancelProfession(c.id));
+  }
+
+  async function cerrar(c: ProfessionPurchase, accion: () => Promise<{ message: string }>) {
+    setOcupado(c.id);
+    try {
+      const r = await accion();
+      toast({ kind: 'ok', title: r.message });
+    } catch (e) {
+      toast({ kind: 'error', title: 'No se pudo actualizar la compra', detail: mensajeDe(e) });
+    } finally {
+      setOcupado(null);
+      await compras.reload();
+    }
+  }
+
+  return (
+    <>
+      <div className="encabezado">
+        <div>
+          <h1 className="titulo-pagina">Profesiones por entregar</h1>
+          <p className="texto-guia">Compras de "Comprar profesión". Entrégala en el juego y luego márcala aquí como entregada.</p>
+        </div>
+      </div>
+
+      <div className="barra-admin">
+        <div className="segmentos" role="tablist" aria-label="Filtrar por estado" style={{ minWidth: '20rem' }}>
+          {ESTADOS.map((e) => (
+            <button key={e.id} type="button" role="tab" aria-selected={estado === e.id} onClick={() => setEstado(e.id)}>{e.label}</button>
+          ))}
+        </div>
+      </div>
+
+      {compras.error ? (
+        <Aviso kind="error">
+          No pudimos cargar las compras. {compras.error.message}{' '}
+          <button type="button" className="btn btn-secundario btn-chico" onClick={compras.reload}>Reintentar</button>
+        </Aviso>
+      ) : compras.loading && !compras.data ? (
+        <div style={{ padding: 'var(--s-7)', display: 'grid', placeItems: 'center' }}><Giro label="Cargando compras" /></div>
+      ) : lista.length === 0 ? (
+        <Vacio icon={<LuHammer />} title={estado === 'pending' ? 'No hay profesiones por entregar' : estado === 'completed' ? 'Aún no hay entregas' : 'No hay compras canceladas'} />
+      ) : (
+        <div className="tabla-marco">
+          <table className="tabla">
+            <thead>
+              <tr>
+                <th scope="col">Personaje</th>
+                <th scope="col">Profesión</th>
+                <th scope="col">Cuenta</th>
+                <th scope="col">{estado === 'pending' ? 'Comprada' : estado === 'completed' ? 'Entregada' : 'Cancelada'}</th>
+                <th scope="col" className="der">Pagó</th>
+                {estado === 'pending' ? <th scope="col"><span className="sr-only">Acciones</span></th> : <th scope="col">Por</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((c) => (
+                <tr key={c.id}>
+                  <td><strong>{c.character_name}</strong></td>
+                  <td>{c.profession_name}</td>
+                  <td className="texto-meta">{c.account_name}</td>
+                  <td className="texto-meta num">{fecha(estado === 'pending' ? c.created_at : c.completed_at ?? c.created_at)}</td>
+                  <td className="der"><Tokens value={c.price_paid} /></td>
+                  {estado === 'pending' ? (
+                    <td>
+                      <div className="acciones">
+                        {ocupado === c.id ? <Giro label="Guardando" /> : (
+                          <>
+                            <button type="button" className="btn btn-fantasma btn-chico" onClick={() => entregar(c)} disabled={ocupado !== null}>
+                              <LuCheck aria-hidden="true" /> Entregada
+                            </button>
+                            <button type="button" className="btn btn-fantasma btn-chico" onClick={() => cancelar(c)} disabled={ocupado !== null}>
+                              <LuUndo2 aria-hidden="true" /> Cancelar y devolver
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  ) : (
+                    <td className="texto-meta">{c.handled_by ?? ''}</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

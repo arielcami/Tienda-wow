@@ -6,6 +6,8 @@
 .resumen dd { margin: 0; font-family: var(--f-display); font-size: var(--t-36); font-weight: 700; line-height: 1.1; color: var(--oro-claro); text-shadow: 0 0 20px rgb(255 190 0 / 0.35); }
 .resumen dd .tokens { font-weight: 500; }
 
+.pestanas-admin { max-width: 32rem; margin-bottom: var(--s-6); }
+
 .barra-admin { display: flex; gap: var(--s-3); margin-bottom: var(--s-4); flex-wrap: wrap; }
 
 .tabla-marco { overflow-x: auto; border: 1px solid var(--linea-fuerte); border-radius: var(--r-panel); background: rgb(16 11 8 / 0.88); }

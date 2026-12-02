@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { IconType } from 'react-icons';
 import {
-  LuChevronRight, LuChevronsUp, LuCircleCheck, LuCoins, LuDna, LuFlag, LuLifeBuoy, LuPalette, LuRocket, LuSignature, LuSparkles, LuUserRound,
+  LuChevronRight, LuChevronsUp, LuCircleCheck, LuCoins, LuDna, LuFlag, LuHammer, LuLifeBuoy, LuPalette, LuRocket, LuSignature, LuSparkles, LuUserRound,
 } from 'react-icons/lu';
 import { endpoints, mensajeDe, type Service, type ServiceCharacter } from '../../lib/api';
 import { useAsync, useQueryParam } from '../../lib/hooks';
@@ -20,6 +20,7 @@ const TIPOS: Record<string, { icon: IconType; label: string; q: string }> = {
   faction_change: { icon: LuFlag, label: 'Facción', q: 'legend' },
   race_change: { icon: LuDna, label: 'Raza', q: 'epico' },
   unstuck: { icon: LuLifeBuoy, label: 'Desatascar', q: 'poco' },
+  spell: { icon: LuHammer, label: 'Profesión', q: 'raro' },
 };
 const tipo = (t: string) => TIPOS[t] ?? { icon: LuSparkles, label: 'Servicio', q: 'raro' };
 
@@ -40,6 +41,10 @@ function condiciones(s: Service): string[] {
   if (['rename', 'customize', 'faction_change', 'race_change'].includes(s.service_type) || s.at_login_flag)
     out.push('El cambio se aplica la próxima vez que entres al juego con ese personaje.');
   if (s.service_type === 'gold') out.push('El oro llega al buzón del personaje.');
+  if (s.service_type === 'spell') {
+    out.push('Un personaje puede tener como máximo 2 profesiones principales. Las compras pendientes de entrega también cuentan.');
+    out.push('Cocina, Primeros auxilios y Pesca son secundarias: no cuentan para ese límite.');
+  }
   return out;
 }
 
@@ -116,28 +121,50 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
   const [pj, setPj] = useState<ServiceCharacter | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [hecho, setHecho] = useState<{ message?: string; newBalance: number } | null>(null);
+  const [hecho, setHecho] = useState<{ message?: string; newBalance: number; pending?: boolean } | null>(null);
+
+  // "Comprar profesión": el jugador elige la profesión y el backend revisa al momento si ese personaje puede comprarla.
+  const esProfesion = servicio?.service_type === 'spell';
+  const profesiones = useAsync(endpoints.professions);
+  const [prof, setProf] = useState('');
+  const [revision, setRevision] = useState<{ cargando: boolean; motivo: string }>({ cargando: false, motivo: '' });
 
   useEffect(() => {
-    if (servicio) { setPj(null); setError(''); setHecho(null); personajes.reload(); }
+    if (servicio) { setPj(null); setProf(''); setError(''); setHecho(null); personajes.reload(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [servicio]);
+
+  useEffect(() => {
+    if (!servicio || servicio.service_type !== 'spell' || !pj || !prof) {
+      setRevision({ cargando: false, motivo: '' });
+      return;
+    }
+    let vivo = true;
+    setRevision({ cargando: true, motivo: '' });
+    endpoints.validateService(pj.guid, servicio.id, prof)
+      .then(() => { if (vivo) setRevision({ cargando: false, motivo: '' }); })
+      .catch((e) => { if (vivo) setRevision({ cargando: false, motivo: mensajeDe(e) }); });
+    return () => { vivo = false; };
+  }, [servicio, pj, prof]);
 
   if (!servicio) return <Sheet open={false} onClose={onClose} header={null} label="">{null}</Sheet>;
   const t = tipo(servicio.service_type);
   const falta = tokens !== null ? Math.max(0, servicio.token_cost - tokens) : 0;
   const notas = condiciones(servicio);
+  const profElegida = profesiones.data?.find((p) => p.key === prof);
+  const nombreProf = profElegida?.name ?? '';
 
   async function aplicar() {
     if (!servicio || !pj) return;
+    if (esProfesion && !prof) return;
     setError('');
     setCargando(true);
     try {
-      await endpoints.validateService(pj.guid, servicio.id);
-      const r = await endpoints.purchaseService(pj.guid, servicio.id, pj.name);
+      await endpoints.validateService(pj.guid, servicio.id, esProfesion ? prof : undefined);
+      const r = await endpoints.purchaseService(pj.guid, servicio.id, pj.name, esProfesion ? prof : undefined);
       setHecho(r);
       setTokens(Number(r.newBalance));
-      toast({ kind: 'ok', title: `${servicio.name} aplicado a ${pj.name}` });
+      toast({ kind: 'ok', title: esProfesion ? `${nombreProf || servicio.name} comprada para ${pj.name}` : `${servicio.name} aplicado a ${pj.name}` });
       onDone();
     } catch (e) {
       setError(mensajeDe(e));
@@ -161,7 +188,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
       <Sheet open onClose={onClose} header={header} label={servicio.name} footer={<button type="button" className="btn btn-secundario btn-bloque" onClick={onClose}>Listo</button>}>
         <div className="listo">
           <span className="listo-icono"><LuCircleCheck aria-hidden="true" /></span>
-          <h3 className="titulo-seccion">Aplicado a {pj.name}</h3>
+          <h3 className="titulo-seccion">{hecho.pending ? `Compra registrada para ${pj.name}` : esProfesion ? `${nombreProf} entregada a ${pj.name}` : `Aplicado a ${pj.name}`}</h3>
           {hecho.message && hecho.message !== 'Servicio aplicado exitosamente' && <p className="texto-guia">{hecho.message}</p>}
           <dl className="datos" style={{ width: '100%' }}>
             <dt>Pagaste</dt><dd><Tokens value={servicio.token_cost} /></dd>
@@ -173,6 +200,15 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
   }
 
   const motivoPj = pj ? bloqueo(servicio, pj) : null;
+  const faltaProf = esProfesion && (!prof || revision.cargando || !!revision.motivo);
+
+  let textoBoton: ReactNode;
+  if (cargando) textoBoton = <Giro label={esProfesion ? 'Comprando' : 'Aplicando'} />;
+  else if (esProfesion && !prof) textoBoton = 'Elige una profesión';
+  else if (!pj) textoBoton = 'Elige un personaje';
+  else if (esProfesion && revision.cargando) textoBoton = <Giro label="Revisando" />;
+  else if (esProfesion) textoBoton = <>Comprar {nombreProf} para {pj.name} por {n(servicio.token_cost)} tokens</>;
+  else textoBoton = <>Aplicar a {pj.name} por {n(servicio.token_cost)} tokens</>;
 
   return (
     <Sheet
@@ -183,9 +219,10 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
       locked={cargando}
       footer={
         <>
+          {esProfesion && revision.motivo && <Aviso kind="atencion">{revision.motivo}</Aviso>}
           {error && <Aviso kind="error">{error}</Aviso>}
-          <button type="button" className="btn btn-primario btn-bloque" onClick={aplicar} disabled={!pj || !!motivoPj || cargando || falta > 0}>
-            {cargando ? <Giro label="Aplicando" /> : pj ? <>Aplicar a {pj.name} por {n(servicio.token_cost)} tokens</> : 'Elige un personaje'}
+          <button type="button" className="btn btn-primario btn-bloque" onClick={aplicar} disabled={!pj || !!motivoPj || faltaProf || cargando || falta > 0}>
+            {textoBoton}
           </button>
         </>
       }
@@ -201,6 +238,33 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
         <dt>Tu saldo</dt><dd>{tokens === null ? '…' : <Tokens value={tokens} />}</dd>
       </dl>
       {falta > 0 && <Aviso kind="atencion">Te faltan {n(falta)} tokens para este servicio.</Aviso>}
+
+      {esProfesion && (
+        <section className="compra" aria-label="Elegir profesión">
+          <h3 className="titulo-bloque">¿Qué profesión?</h3>
+          {profesiones.loading && !profesiones.data ? (
+            <Giro label="Cargando profesiones" />
+          ) : profesiones.error ? (
+            <Aviso kind="error">No pudimos cargar las profesiones. {profesiones.error.message}</Aviso>
+          ) : (
+            <div className="opciones opciones-profesion" role="radiogroup" aria-label="Profesión">
+              {(profesiones.data ?? []).map((p) => (
+                <button key={p.key} type="button" role="radio" aria-checked={prof === p.key} className="opcion" onClick={() => setProf(p.key)}>
+                  <span className="opcion-marca" aria-hidden="true" />
+                  <span className="opcion-texto"><strong>{p.name}</strong>{p.secondary && <span className="texto-meta">Secundaria</span>}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {profElegida && (
+            <p className="texto-guia">
+              {profElegida.automatic
+                ? `${profElegida.name} se entrega al instante. El personaje debe estar desconectado del juego al comprarla.`
+                : `Un GM te entregará ${profElegida.name} en el juego. Hasta entonces, la compra queda pendiente en Mi cuenta.`}
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="compra" aria-label="Elegir personaje">
         <h3 className="titulo-bloque">¿A qué personaje?</h3>

@@ -2,6 +2,7 @@ import express from 'express';
 import database from '../config/database.js';
 
 import uploadTooltip from '../middleware/uploadTooltip.js';
+import { professionFromDetails } from '../util/professions.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -10,7 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
-const { worldPool } = database;
+const { worldPool, charactersPool, authPool } = database;
 
 // Ruta para crear/actualizar item CON upload de imagen
 router.post('/items/with-image', uploadTooltip.single('tooltipImage'), async (req, res) => {
@@ -317,5 +318,160 @@ router.put('/items/:entry/reactivate', async (req, res) => {
 		res.status(500).json({ success: false, error: 'Error reactivando item' });
 	}
 });
+
+/* -------------------- Compras de profesiones (entrega manual) -------------------- */
+
+const ESTADOS_PROFESION = ['pending', 'completed', 'cancelled'];
+
+// IDs de los servicios de tipo 'spell' (el catálogo vive en world; las compras, en characters)
+async function idsServiciosProfesion() {
+	const [rows] = await worldPool.execute("SELECT id FROM aa_tienda_services WHERE service_type = 'spell'");
+	return rows.map((r) => r.id);
+}
+
+// Lista de compras de profesiones. ?status=pending (por defecto) | completed | cancelled
+router.get('/profession-purchases', async (req, res) => {
+	try {
+		const status = ESTADOS_PROFESION.includes(req.query.status) ? req.query.status : 'pending';
+		const serviceIds = await idsServiciosProfesion();
+		if (serviceIds.length === 0) {
+			return res.json({ success: true, purchases: [] });
+		}
+
+		const [rows] = await charactersPool.query(
+			`SELECT id, accountId, character_guid, character_name, price_paid, status, details, completed_at, created_at
+			 FROM aa_tienda_service_purchases
+			 WHERE service_id IN (?) AND status = ?
+			 ORDER BY created_at ${status === 'pending' ? 'ASC' : 'DESC'}
+			 LIMIT 200`,
+			[serviceIds, status]
+		);
+
+		const accountIds = [...new Set(rows.map((r) => r.accountId))];
+		const usernames = new Map();
+		if (accountIds.length > 0) {
+			const [accounts] = await authPool.query('SELECT id, username FROM account WHERE id IN (?)', [accountIds]);
+			accounts.forEach((a) => usernames.set(a.id, a.username));
+		}
+
+		res.json({
+			success: true,
+			purchases: rows.map(({ details, ...r }) => {
+				let d = {};
+				try { d = JSON.parse(details) || {}; } catch { /* details vacío */ }
+				return {
+					...r,
+					account_name: usernames.get(r.accountId) ?? `Cuenta ${r.accountId}`,
+					profession_name: professionFromDetails(details)?.name ?? 'Sin profesión',
+					handled_by: d.handled_by ?? null
+				};
+			})
+		});
+
+	} catch (error) {
+		console.error('Error obteniendo compras de profesiones:', error);
+		res.status(500).json({ success: false, error: 'Error obteniendo compras de profesiones' });
+	}
+});
+
+// Cierra una compra pendiente: 'deliver' la marca entregada; 'cancel' la cancela y devuelve los tokens.
+// Todo en una transacción y solo si sigue 'pending', así un doble clic no devuelve los tokens dos veces.
+async function cerrarCompraProfesion(req, res, accion) {
+	const id = Number(req.params.id);
+	if (!Number.isInteger(id) || id <= 0) {
+		return res.status(400).json({ success: false, error: 'Compra no válida' });
+	}
+
+	let connection;
+	try {
+		const serviceIds = await idsServiciosProfesion();
+		if (serviceIds.length === 0) {
+			return res.status(404).json({ success: false, error: 'Compra no encontrada' });
+		}
+
+		connection = await charactersPool.getConnection();
+		await connection.beginTransaction();
+
+		const [rows] = await connection.query(
+			`SELECT id, accountId, service_id, character_name, price_paid, status, details
+			 FROM aa_tienda_service_purchases
+			 WHERE id = ? AND service_id IN (?)
+			 FOR UPDATE`,
+			[id, serviceIds]
+		);
+
+		if (rows.length === 0) {
+			await connection.rollback();
+			return res.status(404).json({ success: false, error: 'Compra no encontrada' });
+		}
+
+		const compra = rows[0];
+		if (compra.status !== 'pending') {
+			await connection.rollback();
+			return res.status(409).json({ success: false, error: 'Esta compra ya no está pendiente. Recarga la lista.' });
+		}
+
+		let details = {};
+		try { details = JSON.parse(compra.details) || {}; } catch { /* details vacío */ }
+		details.handled_by = req.adminUsername;
+		details.handled_at = new Date().toISOString();
+
+		const profesion = professionFromDetails(compra.details)?.name ?? 'la profesión';
+
+		if (accion === 'deliver') {
+			await connection.execute(
+				"UPDATE aa_tienda_service_purchases SET status = 'completed', completed_at = NOW(), details = ? WHERE id = ?",
+				[JSON.stringify(details), id]
+			);
+		} else {
+			details.refunded_tokens = compra.price_paid;
+			await connection.execute(
+				"UPDATE aa_tienda_service_purchases SET status = 'cancelled', completed_at = NOW(), details = ? WHERE id = ?",
+				[JSON.stringify(details), id]
+			);
+			const [refund] = await connection.execute(
+				'UPDATE aa_tienda_tokens SET tokens = tokens + ? WHERE accountId = ?',
+				[compra.price_paid, compra.accountId]
+			);
+			if (refund.affectedRows === 0) {
+				throw new Error(`La cuenta ${compra.accountId} no tiene fila en aa_tienda_tokens`);
+			}
+		}
+
+		await connection.commit();
+
+		if (accion === 'cancel') {
+			// Contador de ventas del servicio (otra base de datos): la venta cancelada deja de contar
+			try {
+				await worldPool.execute('UPDATE aa_tienda_services SET times = times - 1 WHERE id = ? AND times > 0', [compra.service_id]);
+			} catch (statsError) {
+				console.error('Error actualizando contador del servicio:', statsError);
+			}
+		}
+
+		console.log(`[Profesiones] ${req.adminUsername} ${accion === 'deliver' ? 'entregó' : 'canceló y devolvió'} ${profesion} a ${compra.character_name} (compra ${id})`);
+
+		res.json({
+			success: true,
+			message: accion === 'deliver'
+				? `${profesion} marcada como entregada a ${compra.character_name}`
+				: `Compra cancelada. Se devolvieron ${compra.price_paid} tokens a la cuenta`
+		});
+
+	} catch (error) {
+		if (connection) {
+			await connection.rollback().catch(() => {});
+		}
+		console.error('Error cerrando compra de profesión:', error);
+		res.status(500).json({ success: false, error: 'No se pudo actualizar la compra' });
+	} finally {
+		if (connection) {
+			connection.release();
+		}
+	}
+}
+
+router.post('/profession-purchases/:id/deliver', (req, res) => cerrarCompraProfesion(req, res, 'deliver'));
+router.post('/profession-purchases/:id/cancel', (req, res) => cerrarCompraProfesion(req, res, 'cancel'));
 
 export default router;

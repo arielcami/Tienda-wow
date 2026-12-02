@@ -138,11 +138,13 @@ function Historial() {
         const personaje = p.character_name as string | undefined;
         const costo = p.price_paid as number | undefined;
         const cuando = fecha(p.completed_at ?? p.created_at);
+        const estado = p.status === 'pending' ? 'Pendiente de entrega' : p.status === 'cancelled' ? 'Cancelada, tokens devueltos' : '';
         return (
           <li key={i}>
             <div>
-              <strong>{p.service_name}</strong>
+              <strong>{p.service_name}{p.profession_name ? `: ${p.profession_name}` : ''}</strong>
               <span className="texto-meta">{personaje ? `Para ${personaje}` : ''}{personaje && cuando ? ', ' : ''}{cuando}</span>
+              {estado && <span className={'historial-estado ' + p.status}>{estado}</span>}
             </div>
             {costo != null && <Tokens value={Number(costo)} />}
           </li>

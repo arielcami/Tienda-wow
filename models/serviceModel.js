@@ -1,11 +1,16 @@
 import database from '../config/database.js';
 import { executeCommand, sanitizeCommandText, safeCharacterName } from '../util/soapClient.js';
+import { PROFESSIONS, MAX_PRIMARY_PROFESSIONS, getProfession, isAutomatic, isPrimary, professionFromDetails } from '../util/professions.js';
 
 const { charactersPool, worldPool } = database;
 
 // Servicios que se aplican con comandos de GM vía SOAP: el worldserver los ejecuta
 // al instante, así que funcionan aunque el personaje esté conectado.
 const SOAP_SERVICE_TYPES = ['level_up', 'gold', 'rename', 'customize', 'faction_change', 'race_change', 'unstuck'];
+
+// Servicios que por ahora entrega un GM en persona: se cobran y la compra queda 'pending'.
+// No tocan al personaje al comprar, así que también se pueden comprar con el personaje conectado.
+const MANUAL_SERVICE_TYPES = ['spell'];
 
 // Servicios que se activan al volver a entrar con el personaje (flag at_login)
 const AT_LOGIN_SERVICE_TYPES = ['rename', 'customize', 'faction_change', 'race_change'];
@@ -95,7 +100,88 @@ class ServiceModel {
     // ¿Este servicio exige que el personaje esté desconectado?
     // Los que van por SOAP los aplica el propio worldserver, así que funcionan online.
     static requiresOffline(serviceType) {
-        return !SOAP_SERVICE_TYPES.includes(serviceType);
+        return !SOAP_SERVICE_TYPES.includes(serviceType) && !MANUAL_SERVICE_TYPES.includes(serviceType);
+    }
+
+    // Reglas de "Comprar profesión" (service_type = 'spell'):
+    // - la profesión debe estar en el catálogo (util/professions.js);
+    // - el personaje no puede tenerla ya, ni tenerla comprada y pendiente de entrega;
+    // - si es principal: principales que ya tiene + principales pendientes no pueden llegar a más de 2
+    //   (las secundarias, como Cocina, Primeros auxilios y Pesca, no cuentan para ese límite).
+    // Devuelve la profesión elegida ({ key, name, skill }).
+    static async checkProfessionPurchase(db, service, character, professionKey) {
+        const profession = getProfession(professionKey);
+        if (!profession) {
+            throw new Error('Elige una profesión válida');
+        }
+
+        const skillIds = Object.values(PROFESSIONS).map((p) => p.skill);
+        const [skillRows] = await db.query(
+            'SELECT skill FROM character_skills WHERE guid = ? AND skill IN (?)',
+            [character.guid, skillIds]
+        );
+        const known = new Set(skillRows.map((r) => Number(r.skill)));
+
+        const [pendingRows] = await db.execute(
+            `SELECT details FROM aa_tienda_service_purchases
+             WHERE character_guid = ? AND service_id = ? AND status = 'pending'`,
+            [character.guid, service.id]
+        );
+        const pending = pendingRows.map((r) => professionFromDetails(r.details)).filter(Boolean);
+
+        if (known.has(profession.skill)) {
+            throw new Error(`${character.name} ya tiene ${profession.name}`);
+        }
+        if (pending.some((p) => p.key === professionKey)) {
+            throw new Error(`${character.name} ya compró ${profession.name} y está pendiente de entrega`);
+        }
+        if (isPrimary(profession)) {
+            const primarySkills = new Set(Object.values(PROFESSIONS).filter(isPrimary).map((p) => p.skill));
+            const knownPrimary = [...known].filter((skill) => primarySkills.has(skill)).length;
+            const pendingPrimary = pending.filter((p) => isPrimary(getProfession(p.key))).length;
+
+            if (knownPrimary + pendingPrimary >= MAX_PRIMARY_PROFESSIONS) {
+                throw new Error(pendingPrimary > 0
+                    ? `${character.name} ya tiene ${MAX_PRIMARY_PROFESSIONS} profesiones principales, contando las compras pendientes de entrega`
+                    : `${character.name} ya tiene ${MAX_PRIMARY_PROFESSIONS} profesiones principales`);
+            }
+        }
+
+        // Entrega automática: se escribe en la base de datos, así que el personaje no puede estar conectado
+        if (isAutomatic(profession) && Number(character.online) === 1) {
+            throw new Error(`Para recibir ${profession.name} al instante, ${character.name} debe estar desconectado del juego`);
+        }
+
+        return { key: professionKey, ...profession };
+    }
+
+    // Entrega automática de una profesión (dentro de la transacción de la compra).
+    // Bloquea la fila del personaje hasta el commit: si intenta entrar al juego justo ahora,
+    // el worldserver espera a que terminemos y carga la profesión ya entregada.
+    static async deliverProfession(connection, character, profession) {
+        const { spells, specMask, value, max } = profession.delivery;
+
+        const [rows] = await connection.execute(
+            'SELECT online FROM characters WHERE guid = ? FOR UPDATE',
+            [character.guid]
+        );
+        if (rows.length === 0 || Number(rows[0].online) === 1) {
+            throw new Error(`${character.name} está conectado. Desconéctalo del juego para recibir ${profession.name}.`);
+        }
+
+        const placeholders = spells.map(() => '(?, ?, ?)').join(', ');
+        const params = spells.flatMap((spell) => [character.guid, spell, specMask]);
+        await connection.execute(
+            `INSERT INTO character_spell (guid, spell, specMask) VALUES ${placeholders}
+             ON DUPLICATE KEY UPDATE specMask = VALUES(specMask)`,
+            params
+        );
+
+        // INSERT simple: si ya existiera la fila del skill, falla, se hace rollback y los tokens vuelven
+        await connection.execute(
+            'INSERT INTO character_skills (guid, skill, value, max) VALUES (?, ?, ?, ?)',
+            [character.guid, profession.skill, value, max]
+        );
     }
 
     // ¿El personaje ya tiene pendiente este cambio (nombre, apariencia, facción, raza)?
@@ -161,7 +247,9 @@ class ServiceModel {
     }
 
     // Reglas comunes de validación (se usan al validar y otra vez al cobrar)
-    static async checkServicePreconditions(db, service, character) {
+    // options: datos extra que elige el jugador. Hoy solo { profession } para el servicio 'spell'.
+    // Devuelve la profesión elegida si el servicio es 'spell'; en los demás casos, null.
+    static async checkServicePreconditions(db, service, character, options = {}) {
         if (character.online === 1 && this.requiresOffline(service.service_type)) {
             throw new Error('Este servicio requiere que el personaje esté OFFLINE');
         }
@@ -197,9 +285,15 @@ class ServiceModel {
         if (service.service_type === 'unstuck') {
             await this.resolveUnstuckLocation(character.race);
         }
+
+        if (service.service_type === 'spell') {
+            return this.checkProfessionPurchase(db, service, character, options.profession);
+        }
+
+        return null;
     }
 
-    static async validateServicePurchase(accountId, characterGuid, serviceId) {
+    static async validateServicePurchase(accountId, characterGuid, serviceId, options = {}) {
         try {
             const userTokens = await this.getUserTokens(accountId);
             const service = await this.getServiceDetails(serviceId);
@@ -217,7 +311,7 @@ class ServiceModel {
                 throw new Error(`Tokens insuficientes. Necesitas ${service.token_cost} tokens, tienes ${userTokens}`);
             }
 
-            await this.checkServicePreconditions(charactersPool, service, character);
+            await this.checkServicePreconditions(charactersPool, service, character, options);
 
             return {
                 success: true,
@@ -288,6 +382,11 @@ class ServiceModel {
                 };
             }
 
+            case 'spell':
+                // Por ahora la profesión la entrega un GM en persona (la compra queda 'pending').
+                // Aquí irán los comandos SOAP de cada profesión (spells y skill) cuando estén definidos.
+                return null;
+
             default:
                 return null;
         }
@@ -296,7 +395,8 @@ class ServiceModel {
     // Aplica el servicio dentro de la transacción de quien lo llama (completeServicePurchase).
     // Orden: primero todo lo que es base de datos (se puede revertir) y al final el comando SOAP.
     // Si el worldserver rechaza el comando, se lanza un error, el llamador hace rollback y los tokens vuelven.
-    static async applyService(connection, character, service) {
+    // profession: solo para 'spell', la profesión ya validada en checkServicePreconditions.
+    static async applyService(connection, character, service, profession = null) {
         try {
             const characterGuid = character.guid;
 
@@ -312,7 +412,17 @@ class ServiceModel {
 
             const soap = await this.buildServiceCommand(service, character);
 
-            if (!soap) {
+            // Profesión con entrega automática: se escribe en la base de datos dentro de esta transacción
+            const automatic = !soap && service.service_type === 'spell' && isAutomatic(profession);
+
+            // Entrega manual: se cobra y la compra queda pendiente hasta que un GM la entregue
+            const manual = !soap && !automatic && MANUAL_SERVICE_TYPES.includes(service.service_type);
+
+            if (automatic) {
+                await this.deliverProfession(connection, character, profession);
+            }
+
+            if (!soap && !manual && !automatic) {
                 switch (service.service_type) {
                     case 'xp_boost': // NOT TESTED
                         await this.updatePlayerXpRate(characterGuid, connection);
@@ -322,25 +432,47 @@ class ServiceModel {
                 }
             }
 
-            const purchaseDetails = JSON.stringify({
+            const details = {
                 service_type: service.service_type,
                 applied_at: new Date().toISOString(),
                 character_name: character.name,
-                via: soap ? 'soap' : 'db'
-            });
+                via: soap ? 'soap' : manual ? 'gm' : automatic ? 'auto' : 'db'
+            };
+            if (profession) {
+                details.profession_key = profession.key;
+                details.profession_name = profession.name;
+            }
+            if (automatic) {
+                // Se ve en el panel de admin, columna "Por", en las entregadas
+                details.handled_by = 'Entrega automática';
+                details.handled_at = details.applied_at;
+                details.delivered_spells = profession.delivery.spells;
+            }
+            const purchaseDetails = JSON.stringify(details);
 
-            await connection.execute(`INSERT INTO aa_tienda_service_purchases (accountId, service_id, character_guid, character_name, price_paid, status, details, completed_at) VALUES (?, ?, ?, ?, ?, 'completed', ?, NOW())`,
+            await connection.execute(`INSERT INTO aa_tienda_service_purchases (accountId, service_id, character_guid, character_name, price_paid, status, details, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ${manual ? 'NULL' : 'NOW()'})`,
                 [
                     service.accountId,
                     service.id,
                     characterGuid,
                     character.name,
                     service.token_cost,
+                    manual ? 'pending' : 'completed',
                     purchaseDetails
                 ]
             );
 
             let message = 'Servicio aplicado exitosamente';
+
+            if (manual) {
+                message = profession
+                    ? `Compra registrada. Un GM te entregará ${profession.name} en el juego con ${character.name}.`
+                    : 'Compra registrada. Un GM te la entregará en el juego.';
+            }
+
+            if (automatic) {
+                message = `${character.name} ya tiene ${profession.name} al máximo (${profession.delivery.max}). La verás al entrar al juego.`;
+            }
 
             if (soap) {
                 const result = await executeCommand(soap.command);
@@ -355,7 +487,7 @@ class ServiceModel {
                 }
             }
 
-            return { success: true, message };
+            return { success: true, message, pending: manual };
 
         } catch (error) {
             console.error('Error aplicando servicio:', error);
@@ -363,7 +495,7 @@ class ServiceModel {
         }
     }
 
-    static async completeServicePurchase(accountId, characterGuid, serviceId) {
+    static async completeServicePurchase(accountId, characterGuid, serviceId, options = {}) {
         const connection = await charactersPool.getConnection();
 
         try {
@@ -376,8 +508,18 @@ class ServiceModel {
                 throw new Error('Validación fallida');
             }
 
+            if (service.service_type === 'spell') {
+                // Bloquea el saldo de la cuenta hasta el commit: si el jugador lanza dos compras
+                // de profesión a la vez, la segunda espera aquí y luego ve la primera como pendiente,
+                // así no se puede pasar del límite de 2 profesiones.
+                await connection.execute(
+                    'SELECT tokens FROM aa_tienda_tokens WHERE accountId = ? FOR UPDATE',
+                    [accountId]
+                );
+            }
+
             // Mismas reglas que en la validación (por si algo cambió entre validar y comprar)
-            await this.checkServicePreconditions(connection, service, character);
+            const profession = await this.checkServicePreconditions(connection, service, character, options);
 
             // Descuento ATÓMICO: MySQL resta sobre el saldo real y bloquea la fila
             // hasta el commit, así dos compras simultáneas no pueden gastar el mismo saldo.
@@ -402,7 +544,7 @@ class ServiceModel {
             };
 
             // Misma conexión = misma transacción: si el servicio falla, se devuelven los tokens
-            const applied = await this.applyService(connection, character, serviceWithAccount);
+            const applied = await this.applyService(connection, character, serviceWithAccount, profession);
 
             try {
                 await connection.commit();
@@ -422,13 +564,29 @@ class ServiceModel {
                 console.error('Error actualizando contador del servicio:', statsError);
             }
 
+            // Correo en el juego avisando la compra (solo si la compra quedó confirmada).
+            // Si falla, la compra se mantiene: el GM la ve igual en el panel.
+            if (service.service_type === 'spell' && profession) {
+                try {
+                    const name = safeCharacterName(character.name);
+                    const subject = sanitizeCommandText(`Tienda: has comprado ${profession.name}`);
+                    const body = sanitizeCommandText(applied.pending
+                        ? `Hola ${character.name}, tu compra de la profesión ${profession.name} se registró correctamente. Un GM se pondrá en contacto contigo pronto para entregártela. Gracias por tu compra.`
+                        : `Hola ${character.name}, tu compra de la profesión ${profession.name} se completó. Ya la tienes al máximo (${profession.delivery.value}/${profession.delivery.max}). Gracias por tu compra.`);
+                    await executeCommand(`.send mail ${name} "${subject}" "${body}"`);
+                } catch (mailError) {
+                    console.error(`[Profesiones] No se pudo enviar el correo de compra a ${character.name}:`, mailError);
+                }
+            }
+
             return {
                 success: true,
                 newBalance: newTokenBalance,
                 serviceName: service.name,
                 serviceCost: service.token_cost,
                 characterGuid: characterGuid,
-                message: applied.message
+                message: applied.message,
+                pending: applied.pending
             };
 
         } catch (error) {

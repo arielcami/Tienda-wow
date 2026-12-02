@@ -120,7 +120,33 @@ export type AccountInfo = {
   muteby: string;
 };
 
-export type ServicePurchase = { service_name: string; service_type: string; purchased_at?: string; [k: string]: unknown };
+export type ServicePurchase = {
+  service_name: string;
+  service_type: string;
+  purchased_at?: string;
+  status?: 'pending' | 'completed' | 'cancelled' | 'failed';
+  profession_name?: string | null;
+  [k: string]: unknown;
+};
+
+/** automatic: se entrega al instante al comprar (el personaje debe estar desconectado).
+ *  secondary: profesión secundaria (Cocina, Primeros auxilios, Pesca); no cuenta para el límite de 2. */
+export type Profession = { key: string; name: string; automatic: boolean; secondary: boolean };
+
+export type ProfessionPurchaseStatus = 'pending' | 'completed' | 'cancelled';
+export type ProfessionPurchase = {
+  id: number;
+  accountId: number;
+  account_name: string;
+  character_guid: number;
+  character_name: string;
+  profession_name: string;
+  price_paid: number;
+  status: ProfessionPurchaseStatus;
+  handled_by: string | null;
+  completed_at: string | null;
+  created_at: string;
+};
 
 /* ------------------------------- Endpoints ------------------------------- */
 
@@ -141,11 +167,14 @@ export const endpoints = {
 
   services: () => api<{ services: Service[] }>('/api/services/all').then((r) => r.services || []),
   serviceCharacters: () => api<{ characters: ServiceCharacter[] }>('/api/services/characters').then((r) => r.characters || []),
-  validateService: (characterGuid: number, serviceId: number) => api('/api/services/validate', { body: { characterGuid, serviceId } }),
-  purchaseService: (characterGuid: number, serviceId: number, characterName: string) =>
-    api<{ newBalance: number; message?: string; serviceName: string }>('/api/services/purchase', {
-      body: { characterGuid, serviceId, characterName },
+  /** profession: solo para "Comprar profesión" (service_type 'spell'). */
+  validateService: (characterGuid: number, serviceId: number, profession?: string) =>
+    api('/api/services/validate', { body: { characterGuid, serviceId, profession } }),
+  purchaseService: (characterGuid: number, serviceId: number, characterName: string, profession?: string) =>
+    api<{ newBalance: number; message?: string; serviceName: string; pending?: boolean }>('/api/services/purchase', {
+      body: { characterGuid, serviceId, characterName, profession },
     }),
+  professions: () => api<{ professions: Profession[] }>('/api/services/professions').then((r) => r.professions || []),
   servicePurchases: () => api<{ purchases: ServicePurchase[] }>('/api/services/purchases').then((r) => r.purchases || []),
 
   accountInfo: () => api<{ account: AccountInfo }>('/api/account/info').then((r) => r.account),
@@ -161,5 +190,9 @@ export const endpoints = {
     deactivate: (entry: number) => api(`/api/admin/items/${entry}`, { method: 'DELETE' }),
     reactivate: (entry: number) => api(`/api/admin/items/${entry}/reactivate`, { method: 'PUT' }),
     removeTooltip: (entry: number) => api(`/api/admin/items/${entry}/remove-tooltip`, { method: 'DELETE' }),
+    professionPurchases: (status: ProfessionPurchaseStatus) =>
+      api<{ purchases: ProfessionPurchase[] }>(`/api/admin/profession-purchases?status=${status}`).then((r) => r.purchases || []),
+    deliverProfession: (id: number) => api<{ message: string }>(`/api/admin/profession-purchases/${id}/deliver`, { method: 'POST' }),
+    cancelProfession: (id: number) => api<{ message: string }>(`/api/admin/profession-purchases/${id}/cancel`, { method: 'POST' }),
   },
 };

@@ -52,3 +52,9 @@
   .servicio .tokens { margin-left: calc(2.75rem + var(--s-3)); }
   .servicio-flecha { display: none; }
 }
+
+/* Comprar profesión: las 11 profesiones en dos columnas para que la lista no sea tan larga */
+.opciones-profesion { grid-template-columns: 1fr 1fr; }
+@media (max-width: 36rem) {
+  .opciones-profesion { grid-template-columns: 1fr; }
+}
