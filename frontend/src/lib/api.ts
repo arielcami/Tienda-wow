@@ -130,8 +130,9 @@ export type ServicePurchase = {
 };
 
 /** automatic: se entrega al instante al comprar (el personaje debe estar desconectado).
- *  secondary: profesión secundaria (Cocina, Primeros auxilios, Pesca); no cuenta para el límite de 2. */
-export type Profession = { key: string; name: string; automatic: boolean; secondary: boolean };
+ *  secondary: profesión secundaria (Cocina, Primeros auxilios, Pesca); no cuenta para el límite de 2.
+ *  tokenCost: precio propio de la profesión; null = el precio del servicio. */
+export type Profession = { key: string; name: string; automatic: boolean; secondary: boolean; tokenCost: number | null };
 
 export type ProfessionPurchaseStatus = 'pending' | 'completed' | 'cancelled';
 export type ProfessionPurchase = {
@@ -171,7 +172,7 @@ export const endpoints = {
   validateService: (characterGuid: number, serviceId: number, profession?: string) =>
     api('/api/services/validate', { body: { characterGuid, serviceId, profession } }),
   purchaseService: (characterGuid: number, serviceId: number, characterName: string, profession?: string) =>
-    api<{ newBalance: number; message?: string; serviceName: string; pending?: boolean }>('/api/services/purchase', {
+    api<{ newBalance: number; message?: string; serviceName: string; serviceCost?: number; pending?: boolean }>('/api/services/purchase', {
       body: { characterGuid, serviceId, characterName, profession },
     }),
   professions: () => api<{ professions: Profession[] }>('/api/services/professions').then((r) => r.professions || []),

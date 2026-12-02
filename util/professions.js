@@ -6,6 +6,8 @@
 //   qué profesiones tiene ya el personaje.
 // - Las principales cuentan para el límite de 2 por personaje. Las marcadas con secondary: true
 //   (Cocina, Primeros auxilios, Pesca) son secundarias y no cuentan para ese límite.
+// - tokenCost (opcional): precio propio de la profesión. Si no está, se cobra el token_cost del
+//   servicio en la base de datos (aa_tienda_services). Hoy: principales 15 (DB), secundarias 10.
 // - delivery (opcional): si está, la profesión se entrega sola al comprar, escribiendo en la base
 //   de datos de characters (por eso el personaje debe estar desconectado):
 //     spells -> filas en character_spell (con specMask)
@@ -140,6 +142,7 @@ export const PROFESSIONS = {
         name: 'Cocina',
         skill: 185,
         secondary: true,
+        tokenCost: 10,
         delivery: {
             // Aprendiz, Oficial, Experto, Artesano, Maestro, Gran Maestro + 1 pasiva (818)
             spells: [2550, 3102, 3413, 18260, 33359, 51296, 818],
@@ -152,6 +155,7 @@ export const PROFESSIONS = {
         name: 'Primeros auxilios',
         skill: 129,
         secondary: true,
+        tokenCost: 10,
         delivery: {
             // Aprendiz, Oficial, Experto, Artesano, Maestro, Gran Maestro
             spells: [3273, 3274, 7924, 10846, 27028, 45542],
@@ -164,6 +168,7 @@ export const PROFESSIONS = {
         name: 'Pesca',
         skill: 356,
         secondary: true,
+        tokenCost: 10,
         delivery: {
             // Aprendiz, Oficial, Experto, Artesano, Maestro, Gran Maestro + 1 pasiva (7738)
             spells: [7620, 7731, 7732, 18248, 33095, 51294, 7738],
@@ -190,9 +195,15 @@ export function isAutomatic(profession) {
     return Boolean(profession && profession.delivery);
 }
 
-/** Lista para el navegador, en el orden de arriba: [{ key, name, automatic, secondary }] */
+/** Lista para el navegador, en el orden de arriba: [{ key, name, automatic, secondary, tokenCost }] */
 export function listProfessions() {
-    return Object.entries(PROFESSIONS).map(([key, p]) => ({ key, name: p.name, automatic: isAutomatic(p), secondary: !isPrimary(p) }));
+    return Object.entries(PROFESSIONS).map(([key, p]) => ({
+        key,
+        name: p.name,
+        automatic: isAutomatic(p),
+        secondary: !isPrimary(p),
+        tokenCost: Number.isInteger(p.tokenCost) ? p.tokenCost : null
+    }));
 }
 
 /** Lee la profesión guardada en la columna details de una compra (texto JSON). */

@@ -293,6 +293,11 @@ class ServiceModel {
         return null;
     }
 
+    // Precio que se cobra: el de la profesión si tiene uno propio (secundarias), si no el del servicio
+    static effectiveCost(service, profession) {
+        return profession && Number.isInteger(profession.tokenCost) ? profession.tokenCost : service.token_cost;
+    }
+
     static async validateServicePurchase(accountId, characterGuid, serviceId, options = {}) {
         try {
             const userTokens = await this.getUserTokens(accountId);
@@ -307,11 +312,12 @@ class ServiceModel {
                 throw new Error('Personaje no encontrado o no pertenece a tu cuenta');
             }
 
-            if (userTokens < service.token_cost) {
-                throw new Error(`Tokens insuficientes. Necesitas ${service.token_cost} tokens, tienes ${userTokens}`);
-            }
+            const profession = await this.checkServicePreconditions(charactersPool, service, character, options);
+            const cost = this.effectiveCost(service, profession);
 
-            await this.checkServicePreconditions(charactersPool, service, character, options);
+            if (userTokens < cost) {
+                throw new Error(`Tokens insuficientes. Necesitas ${cost} tokens, tienes ${userTokens}`);
+            }
 
             return {
                 success: true,
@@ -520,12 +526,13 @@ class ServiceModel {
 
             // Mismas reglas que en la validación (por si algo cambió entre validar y comprar)
             const profession = await this.checkServicePreconditions(connection, service, character, options);
+            const cost = this.effectiveCost(service, profession);
 
             // Descuento ATÓMICO: MySQL resta sobre el saldo real y bloquea la fila
             // hasta el commit, así dos compras simultáneas no pueden gastar el mismo saldo.
             const [debit] = await connection.execute(
                 'UPDATE aa_tienda_tokens SET tokens = tokens - ? WHERE accountId = ? AND tokens >= ?',
-                [service.token_cost, accountId, service.token_cost]
+                [cost, accountId, cost]
             );
 
             if (debit.affectedRows === 0) {
@@ -538,8 +545,10 @@ class ServiceModel {
             );
             const newTokenBalance = balanceRows[0].tokens;
 
+            // token_cost = lo que realmente se cobró (se guarda como price_paid y es lo que se devuelve al cancelar)
             const serviceWithAccount = {
                 ...service,
+                token_cost: cost,
                 accountId: accountId
             };
 
@@ -583,7 +592,7 @@ class ServiceModel {
                 success: true,
                 newBalance: newTokenBalance,
                 serviceName: service.name,
-                serviceCost: service.token_cost,
+                serviceCost: cost,
                 characterGuid: characterGuid,
                 message: applied.message,
                 pending: applied.pending

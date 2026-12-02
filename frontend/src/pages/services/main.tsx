@@ -43,7 +43,7 @@ function condiciones(s: Service): string[] {
   if (s.service_type === 'gold') out.push('El oro llega al buzón del personaje.');
   if (s.service_type === 'spell') {
     out.push('Un personaje puede tener como máximo 2 profesiones principales. Las compras pendientes de entrega también cuentan.');
-    out.push('Cocina, Primeros auxilios y Pesca son secundarias: no cuentan para ese límite.');
+    out.push('Cocina, Primeros auxilios y Pesca son secundarias: no cuentan para ese límite y tienen su propio precio.');
   }
   return out;
 }
@@ -121,7 +121,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
   const [pj, setPj] = useState<ServiceCharacter | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [hecho, setHecho] = useState<{ message?: string; newBalance: number; pending?: boolean } | null>(null);
+  const [hecho, setHecho] = useState<{ message?: string; newBalance: number; serviceCost?: number; pending?: boolean } | null>(null);
 
   // "Comprar profesión": el jugador elige la profesión y el backend revisa al momento si ese personaje puede comprarla.
   const esProfesion = servicio?.service_type === 'spell';
@@ -149,10 +149,13 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
 
   if (!servicio) return <Sheet open={false} onClose={onClose} header={null} label="">{null}</Sheet>;
   const t = tipo(servicio.service_type);
-  const falta = tokens !== null ? Math.max(0, servicio.token_cost - tokens) : 0;
   const notas = condiciones(servicio);
   const profElegida = profesiones.data?.find((p) => p.key === prof);
   const nombreProf = profElegida?.name ?? '';
+  // Precio: el de la profesión elegida si tiene uno propio (secundarias); si no, el del servicio
+  const precioBase = servicio.token_cost;
+  const costo = esProfesion && profElegida && profElegida.tokenCost !== null ? profElegida.tokenCost : precioBase;
+  const falta = tokens !== null ? Math.max(0, costo - tokens) : 0;
 
   async function aplicar() {
     if (!servicio || !pj) return;
@@ -191,7 +194,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
           <h3 className="titulo-seccion">{hecho.pending ? `Compra registrada para ${pj.name}` : esProfesion ? `${nombreProf} entregada a ${pj.name}` : `Aplicado a ${pj.name}`}</h3>
           {hecho.message && hecho.message !== 'Servicio aplicado exitosamente' && <p className="texto-guia">{hecho.message}</p>}
           <dl className="datos" style={{ width: '100%' }}>
-            <dt>Pagaste</dt><dd><Tokens value={servicio.token_cost} /></dd>
+            <dt>Pagaste</dt><dd><Tokens value={hecho.serviceCost ?? costo} /></dd>
             <dt>Tu saldo ahora</dt><dd><Tokens value={hecho.newBalance} /></dd>
           </dl>
         </div>
@@ -207,8 +210,8 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
   else if (esProfesion && !prof) textoBoton = 'Elige una profesión';
   else if (!pj) textoBoton = 'Elige un personaje';
   else if (esProfesion && revision.cargando) textoBoton = <Giro label="Revisando" />;
-  else if (esProfesion) textoBoton = <>Comprar {nombreProf} para {pj.name} por {n(servicio.token_cost)} tokens</>;
-  else textoBoton = <>Aplicar a {pj.name} por {n(servicio.token_cost)} tokens</>;
+  else if (esProfesion) textoBoton = <>Comprar {nombreProf} para {pj.name} por {n(costo)} tokens</>;
+  else textoBoton = <>Aplicar a {pj.name} por {n(costo)} tokens</>;
 
   return (
     <Sheet
@@ -234,7 +237,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
         </ul>
       )}
       <dl className="datos">
-        <dt>Precio</dt><dd><Tokens value={servicio.token_cost} /></dd>
+        <dt>Precio</dt><dd><Tokens value={costo} /></dd>
         <dt>Tu saldo</dt><dd>{tokens === null ? '…' : <Tokens value={tokens} />}</dd>
       </dl>
       {falta > 0 && <Aviso kind="atencion">Te faltan {n(falta)} tokens para este servicio.</Aviso>}
@@ -251,7 +254,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
               {(profesiones.data ?? []).map((p) => (
                 <button key={p.key} type="button" role="radio" aria-checked={prof === p.key} className="opcion" onClick={() => setProf(p.key)}>
                   <span className="opcion-marca" aria-hidden="true" />
-                  <span className="opcion-texto"><strong>{p.name}</strong>{p.secondary && <span className="texto-meta">Secundaria</span>}</span>
+                  <span className="opcion-texto"><strong>{p.name}</strong><span className="texto-meta">{p.secondary ? 'Secundaria · ' : ''}{n(p.tokenCost ?? precioBase)} tokens</span></span>
                 </button>
               ))}
             </div>
