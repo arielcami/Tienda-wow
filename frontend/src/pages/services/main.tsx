@@ -121,7 +121,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
   const [pj, setPj] = useState<ServiceCharacter | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [hecho, setHecho] = useState<{ message?: string; newBalance: number; serviceCost?: number; pending?: boolean } | null>(null);
+  const [hecho, setHecho] = useState<{ message?: string; newBalance: number; serviceCost?: number; pending?: boolean; uncertain?: boolean } | null>(null);
 
   // "Comprar profesión": el jugador elige la profesión y el backend revisa al momento si ese personaje puede comprarla.
   const esProfesion = servicio?.service_type === 'spell';
@@ -191,7 +191,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
       <Sheet open onClose={onClose} header={header} label={servicio.name} footer={<button type="button" className="btn btn-secundario btn-bloque" onClick={onClose}>Listo</button>}>
         <div className="listo">
           <span className="listo-icono"><LuCircleCheck aria-hidden="true" /></span>
-          <h3 className="titulo-seccion">{hecho.pending ? `Compra registrada para ${pj.name}` : esProfesion ? `${nombreProf} entregada a ${pj.name}` : `Aplicado a ${pj.name}`}</h3>
+          <h3 className="titulo-seccion">{hecho.uncertain ? 'Compra en revisión' : hecho.pending ? `Compra registrada para ${pj.name}` : esProfesion ? `${nombreProf} entregada a ${pj.name}` : `Aplicado a ${pj.name}`}</h3>
           {hecho.message && hecho.message !== 'Servicio aplicado exitosamente' && <p className="texto-guia">{hecho.message}</p>}
           <dl className="datos" style={{ width: '100%' }}>
             <dt>Pagaste</dt><dd><Tokens value={hecho.serviceCost ?? costo} /></dd>

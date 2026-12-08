@@ -160,10 +160,10 @@ CREATE TABLE aa_tienda_services (
 -- Servicios disponibles en la tienda:
 INSERT INTO aa_tienda_services (`name`, `description`, token_cost, service_type, category, at_login_flag, gold_amount, level_amount, required_level, max_level, is_active, `times`) VALUES 
 ('Nivel 80', 'Si adquieres este servicio, subirás instantáneamente a nivel 80 con el personaje seleccionado.', 20, 'level_up', 'Nivel', 0, 0, 0, 1, 80, 1, 0),
-('500 de oro', 'Al adquirir este servicio, se te aumenta 500 a tu oro instantáneamente. (CUIDADO: No superar los 214, 000 de oro)', 4, 'gold', 'Oro', 0, 500, 0, 1, 80, 1, 0),
-('1,000 de oro', 'Al adquirir este servicio, se te aumenta 1,000 a tu oro instantáneamente. (CUIDADO: No superar los 214, 000 de oro)', 8, 'gold', 'Oro', 0, 1000, 0, 1, 80, 1, 0),
-('5,000 de oro', 'Al adquirir este servicio, se te aumenta 5,000 a tu oro instantáneamente. (CUIDADO: No superar los 214, 000 de oro)', 35, 'gold', 'Oro', 0, 5000, 0, 1, 80, 1, 0),
-('25,000 de oro', 'Al adquirir este servicio, se te aumenta 25,000 a tu oro instantáneamente. (CUIDADO: No superar los 214, 000 de oro)', 150, 'gold', 'Oro', 0, 25000, 0, 1, 80, 1, 0),
+('500 de oro', 'Al adquirir este servicio, se te aumenta 500 a tu oro instantáneamente. (CUIDADO: No superar los 214,000 de oro)', 4, 'gold', 'Oro', 0, 500, 0, 1, 80, 1, 0),
+('1,000 de oro', 'Al adquirir este servicio, se te aumenta 1,000 a tu oro instantáneamente. (CUIDADO: No superar los 214,000 de oro)', 8, 'gold', 'Oro', 0, 1000, 0, 1, 80, 1, 0),
+('5,000 de oro', 'Al adquirir este servicio, se te aumenta 5,000 a tu oro instantáneamente. (CUIDADO: No superar los 214,000 de oro)', 35, 'gold', 'Oro', 0, 5000, 0, 1, 80, 1, 0),
+('25,000 de oro', 'Al adquirir este servicio, se te aumenta 25,000 a tu oro instantáneamente. (CUIDADO: No superar los 214,000 de oro)', 150, 'gold', 'Oro', 0, 25000, 0, 1, 80, 1, 0),
 ('Cambio de nombre', 'Si compras este servicio, tu personaje contará con un cambio de nombre antes de logear.', 5, 'rename', 'Nombre', 1, 0, 0, 1, 80, 1, 1),
 ('Cambio de apariencia', 'Al adquirir este servicio, podrás cambiar la apariencia física de tu personaje y también su nombre. Podrás hacerlo antes de entrar al mundo.', 10, 'customize', 'Cambiar apariencia', 8, 0, 0, 1, 80, 1, 0),
 ('Cambio de facción', 'Al comprar este servicio, se te permite cambiar entre la Alianza y la Horda solo una vez. Incluye también un cambio de apariencia y de nombre.', 40, 'faction_change', 'Cambiar facción', 64, 0, 0, 1, 80, 1, 0),

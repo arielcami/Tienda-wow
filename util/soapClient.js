@@ -12,6 +12,9 @@ const SOAP_PORT = process.env.SOAP_PORT || 7878;
 const SOAP_USER = process.env.SOAP_USER;
 const SOAP_PASSWORD = process.env.SOAP_PASSWORD;
 
+// Errores de red en los que el comando seguro NO llegó al worldserver
+const NO_LLEGO = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'];
+
 function escapeXml(text) {
     return String(text)
         .replace(/&/g, '&amp;')
@@ -54,7 +57,13 @@ export async function executeCommand(command) {
             validateStatus: () => true
         });
     } catch (error) {
-        throw new Error(`No se pudo conectar con el worldserver (SOAP): ${error.message}`);
+        const err = new Error(`No se pudo conectar con el worldserver (SOAP): ${error.message}`);
+        // ¿El comando pudo haberse ejecutado?
+        // - Conexión rechazada o servidor no encontrado: el comando nunca llegó (seguro devolver los tokens).
+        // - Tiempo agotado o conexión cortada: el worldserver pudo haberlo ejecutado igual,
+        //   así que el resultado es INCIERTO y no se deben devolver los tokens automáticamente.
+        err.uncertain = !NO_LLEGO.includes(error.code);
+        throw err;
     }
 
     const body = String(response.data || '');

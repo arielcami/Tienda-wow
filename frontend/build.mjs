@@ -8,6 +8,7 @@
 //   /auth/register   -> views/registro.html           (sendFile)
 //   /tienda          -> views/tienda.html             (sendFile)
 //   /servicios       -> views/services.html           (sendFile)
+//   /rankings        -> views/rankings.html           (sendFile)
 //   /admin           -> views/admin.html              (sendFile)
 //
 // Uso:  npm run build          (escribe en ..)
@@ -38,6 +39,7 @@ const pages = {
   register: { out: 'views/registro.html', title: 'Crear cuenta · Wow One', preloadDisplay: true },
   store: { out: 'views/tienda.html', title: 'Tienda · Wow One' },
   services: { out: 'views/services.html', title: 'Servicios · Wow One' },
+  rankings: { out: 'views/rankings.html', title: 'PVP Rankings · Wow One' },
   admin: { out: 'views/admin.html', title: 'Administración · Wow One' },
 };
 

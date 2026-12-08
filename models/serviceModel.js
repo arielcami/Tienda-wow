@@ -156,8 +156,10 @@ class ServiceModel {
     }
 
     // Entrega automática de una profesión (dentro de la transacción de la compra).
-    // Bloquea la fila del personaje hasta el commit: si intenta entrar al juego justo ahora,
-    // el worldserver espera a que terminemos y carga la profesión ya entregada.
+    // Bloquea la fila del personaje hasta el commit y vuelve a comprobar que esté desconectado.
+    // Nota: el bloqueo frena que el worldserver marque al personaje como conectado, pero no su lectura
+    // al cargarlo; queda una ventana de milisegundos si el jugador entra justo durante la entrega.
+    // En ese caso verá la profesión al volver a entrar (el worldserver no borra filas que no conoce).
     static async deliverProfession(connection, character, profession) {
         const { spells, specMask, value, max } = profession.delivery;
 
@@ -456,7 +458,7 @@ class ServiceModel {
             }
             const purchaseDetails = JSON.stringify(details);
 
-            await connection.execute(`INSERT INTO aa_tienda_service_purchases (accountId, service_id, character_guid, character_name, price_paid, status, details, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ${manual ? 'NULL' : 'NOW()'})`,
+            const [compra] = await connection.execute(`INSERT INTO aa_tienda_service_purchases (accountId, service_id, character_guid, character_name, price_paid, status, details, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ${manual ? 'NULL' : 'NOW()'})`,
                 [
                     service.accountId,
                     service.id,
@@ -481,7 +483,32 @@ class ServiceModel {
             }
 
             if (soap) {
-                const result = await executeCommand(soap.command);
+                let result;
+                try {
+                    result = await executeCommand(soap.command);
+                } catch (soapError) {
+                    // El worldserver RECHAZÓ el comando: el llamador hace rollback y los tokens vuelven.
+                    if (!soapError.uncertain) {
+                        throw soapError;
+                    }
+                    // NO RESPONDIÓ a tiempo: el servicio pudo aplicarse igual. No se devuelven los tokens
+                    // (antes eso permitía obtener servicios gratis en momentos de lag); la compra queda
+                    // como 'failed' para que un GM la revise.
+                    details.soap_uncertain = true;
+                    await connection.execute(
+                        "UPDATE aa_tienda_service_purchases SET status = 'failed', completed_at = NULL, details = ? WHERE id = ?",
+                        [JSON.stringify(details), compra.insertId]
+                    );
+                    console.error(`[REVISAR] Compra de servicio #${compra.insertId}: ${service.name} para ${character.name} ` +
+                        `(cuenta ${service.accountId}). El worldserver no respondió a tiempo; comprobar si se aplicó.`);
+                    return {
+                        success: true,
+                        uncertain: true,
+                        pending: false,
+                        message: `El servidor del juego tardó en responder y no pudimos confirmar el servicio. ` +
+                            `Revisa a ${character.name} en unos minutos; si no se aplicó, avisa a un GM con el número de compra #${compra.insertId}.`
+                    };
+                }
                 console.log(`[SOAP] ${soap.command.split(' "')[0]} -> ${result}`);
 
                 if (soap.atLogin) {
@@ -595,7 +622,8 @@ class ServiceModel {
                 serviceCost: cost,
                 characterGuid: characterGuid,
                 message: applied.message,
-                pending: applied.pending
+                pending: applied.pending,
+                uncertain: Boolean(applied.uncertain)
             };
 
         } catch (error) {

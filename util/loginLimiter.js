@@ -50,6 +50,20 @@ export function registerSuccess(username) {
     failures.delete(`acc:${String(username).toLowerCase()}`);
 }
 
+// Límite para el formulario "Cambiar contraseña" (contraseña actual incorrecta),
+// por cuenta: mismo criterio que el login, 5 fallos en 15 min -> pausa de 15 min.
+export function isPasswordChangeBlocked(accountId) {
+    return check(`pwd:${Number(accountId)}`, MAX_PER_ACCOUNT);
+}
+
+export function registerPasswordChangeFailure(accountId) {
+    register(`pwd:${Number(accountId)}`, MAX_PER_ACCOUNT);
+}
+
+export function clearPasswordChangeFailures(accountId) {
+    failures.delete(`pwd:${Number(accountId)}`);
+}
+
 // Limpieza periódica para que el mapa no crezca sin límite
 setInterval(() => {
     const now = Date.now();

@@ -6,6 +6,13 @@ import { fileURLToPath } from 'url';
 import { calculateVerifier } from '../util/srp6Util.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import { registrationBlocked, noteRegistration } from '../util/registerLimiter.js';
+
+// Usuario: solo letras y números (el juego y otras herramientas no siempre aceptan símbolos).
+const USERNAME_RE = /^[A-Za-z0-9]{3,16}$/;
+// Contraseña: el cliente 3.3.5a admite hasta 16 caracteres, y solo caracteres simples
+// (con acentos u otros símbolos la contraseña del juego no coincide al pasarla a mayúsculas).
+const PASSWORD_RE = /^[\x20-\x7E]{8,16}$/;
 
 const router = express.Router();
 
@@ -37,7 +44,8 @@ router.post('/login', async (req, res) => {
                 console.error('Error regenerando sesión:', err);
                 return res.redirect(`/auth/login?error=${encodeURIComponent('Error del servidor')}`);
             }
-            req.session.user = result.user;
+            // loginAt: permite anular esta sesión si después se cambia la contraseña
+            req.session.user = { ...result.user, loginAt: Date.now() };
             req.session.save(() => res.redirect('/tienda'));
         });
     } else {
@@ -50,10 +58,19 @@ router.post('/register', async (req, res) => {
     let accountId = null;
 
     try {
+        // Límite de cuentas nuevas por IP (frena la creación masiva de cuentas)
+        if (registrationBlocked(req.ip)) {
+            return res.status(429).json({
+                success: false,
+                message: 'Se crearon demasiadas cuentas desde tu conexión. Intenta de nuevo más tarde.'
+            });
+        }
+
         const { username, password, confirmPassword } = req.body;
 
         // 1. Validaciones básicas (igual que en Java y frontend)
-        if (!username || !password || !confirmPassword) {
+        if (typeof username !== 'string' || typeof password !== 'string' || typeof confirmPassword !== 'string' ||
+            !username || !password || !confirmPassword) {
             return res.status(400).json({
                 success: false,
                 message: 'Por favor complete todos los campos.'
@@ -67,17 +84,24 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        if (username.includes(' ')) {
+        if (!USERNAME_RE.test(username)) {
             return res.status(400).json({
                 success: false,
-                message: 'El nombre de usuario no puede contener espacios.'
+                message: 'El nombre de usuario solo puede tener letras y números (sin espacios, acentos ni símbolos).'
             });
         }
 
-        if (password.length < 8) {
+        if (password.length < 8 || password.length > 16) {
             return res.status(400).json({
                 success: false,
-                message: 'La contraseña debe tener al menos 8 caracteres.'
+                message: 'La contraseña debe tener entre 8 y 16 caracteres.'
+            });
+        }
+
+        if (!PASSWORD_RE.test(password)) {
+            return res.status(400).json({
+                success: false,
+                message: 'La contraseña solo puede tener letras sin acentos, números y símbolos comunes (sin ñ ni acentos).'
             });
         }
 
@@ -145,6 +169,9 @@ router.post('/register', async (req, res) => {
             // Ignorar si la tabla no existe o hay error
             // console.log('Nota: No se pudo crear entrada de tokens:', tokenError.message);
         }
+
+        // Cuenta creada: cuenta para el límite por IP
+        noteRegistration(req.ip);
 
         // 9. Log de éxito
         //(`Cuenta creada: ${usernameLower} (ID: ${accountId})`);

@@ -1,0 +1,85 @@
+/* PVP Rankings: podio para los tres primeros, tabla para el resto y detalle en el panel lateral.
+   Verde y rojo marcan victorias y derrotas; el nombre de cada jugador va con el color de su clase. */
+
+.gana { color: var(--ok); }
+.pierde { color: var(--error); }
+
+.ranking-busqueda { width: min(20rem, 100%); }
+.resultados { margin-bottom: var(--s-4); }
+.ranking-cargando { display: grid; gap: var(--s-2); }
+
+/* ---------- Podio ---------- */
+.podio { list-style: none; padding: 0; margin: 0 0 var(--s-5); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
+.podio-carta {
+  width: 100%; height: 100%; display: grid; justify-items: center; align-content: start; gap: var(--s-1); text-align: center;
+  padding: var(--s-5) var(--s-4); border-radius: var(--r-panel); cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--tono) 40%, transparent);
+  background:
+    radial-gradient(90% 120% at 50% 0%, color-mix(in srgb, var(--tono) 16%, transparent), transparent 65%),
+    linear-gradient(180deg, rgb(38 27 19 / 0.92), rgb(20 14 10 / 0.92));
+  transition: transform var(--rapido) var(--ease), border-color var(--rapido) var(--ease), box-shadow var(--rapido) var(--ease);
+}
+.podio-carta:hover { transform: translateY(-2px); border-color: var(--tono); box-shadow: 0 12px 32px -14px color-mix(in srgb, var(--tono) 80%, transparent); }
+.podio-icono {
+  width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; margin-bottom: var(--s-2); color: var(--tono);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tono) 30%, #000), #060403 80%);
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px color-mix(in srgb, var(--tono) 70%, transparent), 0 0 18px -4px var(--tono);
+}
+.podio-icono svg { width: 1.4rem; height: 1.4rem; }
+.podio-nombre { font-family: var(--f-display); font-weight: 700; font-size: var(--t-21); line-height: 1.2; overflow-wrap: anywhere; }
+.podio-cifras { font-size: var(--t-14); color: var(--texto-2); margin-top: var(--s-2); }
+
+/* ---------- Tabla ---------- */
+.ranking-marco { overflow-x: auto; border: 1px solid var(--linea-fuerte); border-radius: var(--r-panel); background: rgb(16 11 8 / 0.88); }
+.ranking-tabla { width: 100%; border-collapse: collapse; font-size: var(--t-14); }
+.ranking-tabla th {
+  text-align: left; font-family: var(--f-display); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--t-14); color: var(--oro); padding: var(--s-3) var(--s-4); white-space: nowrap;
+  background: linear-gradient(180deg, #2c2017, #1d140e); border-bottom: 1px solid var(--linea-fuerte);
+}
+.ranking-tabla td { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--linea); vertical-align: middle; }
+.ranking-tabla tbody tr { cursor: pointer; }
+.ranking-tabla tbody tr:last-child td { border-bottom: 0; }
+.ranking-tabla tbody tr:hover td { background: rgb(255 209 0 / 0.05); }
+.ranking-tabla .der { text-align: right; }
+.col-puesto { width: 3.5rem; font-family: var(--f-display); font-size: var(--t-18); color: var(--oro); }
+.ranking-nombre { display: block; padding: 0; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: var(--t-16); text-align: left; }
+.ranking-nombre:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.ranking-sub { display: block; font-size: var(--t-12); }
+.solo-movil { display: none; }
+.ranking-tabla .corto { display: none; text-decoration: none; }
+.puesto { color: var(--oro); }
+.ranking-pie { display: flex; justify-content: center; margin-top: var(--s-5); }
+
+/* ---------- Detalle del jugador ---------- */
+.detalle-jugador { display: grid; gap: var(--s-1); }
+.detalle-cuerpo { display: grid; gap: var(--s-6); }
+.cifras { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: var(--s-2); }
+.cifras > div { padding: var(--s-3); border-radius: var(--r-control); background: rgb(8 5 3 / 0.55); border: 1px solid var(--linea); }
+.cifras dt { font-size: var(--t-12); color: var(--texto-3); }
+.cifras dd { margin: 0; font-size: var(--t-21); font-weight: 600; }
+
+.rivales { display: grid; gap: var(--s-3); }
+.rivales-titulo { font-family: var(--f-display); font-size: var(--t-18); color: var(--oro-claro); padding-bottom: var(--s-2); border-bottom: 1px solid var(--linea-fuerte); }
+.rivales-lista { margin: 0; padding-left: 2rem; display: grid; }
+.rivales-lista li { padding: var(--s-2) 0; border-bottom: 1px solid var(--linea); }
+.rivales-lista li::marker { color: var(--texto-3); font-size: var(--t-14); }
+.rivales-lista li > span:first-child { font-weight: 600; }
+.rivales-lista li > span:last-child { float: right; font-size: var(--t-14); }
+.rivales-lista[aria-busy='true'] { opacity: 0.55; }
+.paginas { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+
+@media (max-width: 48rem) {
+  .podio { grid-template-columns: 1fr; }
+  .podio-carta { grid-template-columns: auto 1fr; justify-items: start; text-align: left; column-gap: var(--s-4); padding: var(--s-4); }
+  .podio-icono { grid-row: span 3; margin: 0; }
+  .podio-cifras { margin-top: 0; }
+}
+@media (max-width: 36rem) {
+  .col-clase { display: none; }
+  .solo-movil { display: inline; }
+  .ranking-tabla .largo { display: none; }
+  .ranking-tabla .corto { display: inline; }
+  .ranking-tabla td, .ranking-tabla th { padding: var(--s-3) var(--s-2); }
+  .ranking-busqueda { width: 100%; }
+}

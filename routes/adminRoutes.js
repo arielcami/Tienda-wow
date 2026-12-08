@@ -2,6 +2,7 @@ import express from 'express';
 import database from '../config/database.js';
 
 import uploadTooltip from '../middleware/uploadTooltip.js';
+import iconService from '../services/iconService.js';
 import { professionFromDetails } from '../util/professions.js';
 import fs from 'fs';
 import path from 'path';
@@ -245,7 +246,14 @@ router.get('/items', async (req, res) => {
             ORDER BY entry
         `);
 
-		res.json({ success: true, items });
+		// Igual que en la tienda: cada objeto lleva la dirección de su ícono (icon_url).
+		// Solo se busca el ícono ya descargado en el disco; el panel no descarga nada.
+		const itemsConIcono = items.map((item) => ({
+			...item,
+			icon_url: iconService.getIconUrl(item.entry, item.icon_name)
+		}));
+
+		res.json({ success: true, items: itemsConIcono });
 
 	} catch (error) {
 		console.error('Error obteniendo items admin:', error);

@@ -1,5 +1,6 @@
 import express from 'express';
 import ItemModel from '../models/itemModel.js';
+import { rejectBanned, publicMessage } from '../util/accountGuard.js';
 
 const router = express.Router();
 
@@ -13,7 +14,7 @@ const requireAuth = (req, res, next) => {
 };
 
 // Validar compra (sin ejecutarla todavía)
-router.post('/validate', requireAuth, async (req, res) => {
+router.post('/validate', requireAuth, rejectBanned, async (req, res) => {
     try {
         const { characterGuid, itemEntry } = req.body;
         const accountId = req.session.user.accountId;
@@ -33,13 +34,13 @@ router.post('/validate', requireAuth, async (req, res) => {
         console.error('Error validando compra:', error);
         res.status(400).json({
             success: false,
-            error: error.message
+            error: publicMessage(error)
         });
     }
 });
 
 // Confirmar compra después de la calificación
-router.post('/confirm', requireAuth, async (req, res) => {
+router.post('/confirm', requireAuth, rejectBanned, async (req, res) => {
     try {
         const { characterGuid, itemEntry, characterName, rating } = req.body;
         const accountId = req.session.user.accountId;
@@ -59,7 +60,7 @@ router.post('/confirm', requireAuth, async (req, res) => {
         console.error('Error confirmando compra:', error);
         res.status(400).json({
             success: false,
-            error: error.message
+            error: publicMessage(error)
         });
     }
 });

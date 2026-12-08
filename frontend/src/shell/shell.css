@@ -13,7 +13,7 @@
 .cabecera-fila { max-width: var(--ancho); margin: 0 auto; height: var(--cabecera); padding: 0 var(--s-5); display: flex; align-items: center; gap: var(--s-6); }
 .nav { display: flex; gap: var(--s-1); height: 100%; }
 .nav a {
-  position: relative; display: flex; align-items: center; padding: 0 var(--s-3);
+  position: relative; display: flex; align-items: center; padding: 0 var(--s-3); white-space: nowrap;
   color: var(--texto-2); text-decoration: none; font-family: var(--f-display); font-weight: 700; font-size: var(--t-16);
   letter-spacing: 0.08em; text-transform: uppercase; transition: color var(--rapido) var(--ease), text-shadow var(--rapido) var(--ease);
 }

@@ -3,6 +3,11 @@ import database from '../config/database.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { calculateVerifier } from '../util/srp6Util.js';
+import { isPasswordChangeBlocked, registerPasswordChangeFailure, clearPasswordChangeFailures } from '../util/loginLimiter.js';
+import { markPasswordChanged } from '../util/accountGuard.js';
+
+// Misma regla que en el registro: 8 a 16 caracteres simples (el cliente 3.3.5a admite hasta 16)
+const PASSWORD_RE = /^[\x20-\x7E]{8,16}$/;
 
 const router = express.Router();
 const { authPool } = database;
@@ -82,8 +87,18 @@ router.post('/change-password', async (req, res) => {
         const accountId = req.session.user.accountId;
         const username = req.session.user.username;
 
+        // Límite de intentos con la contraseña actual incorrecta (como en el login)
+        const bloqueo = isPasswordChangeBlocked(accountId);
+        if (bloqueo.blocked) {
+            return res.status(429).json({
+                success: false,
+                error: `Demasiados intentos fallidos. Intenta de nuevo en ${bloqueo.retryInMin} minuto(s).`
+            });
+        }
+
         // 1. Validaciones básicas
-        if (!currentPassword || !newPassword || !confirmPassword) {
+        if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || typeof confirmPassword !== 'string' ||
+            !currentPassword || !newPassword || !confirmPassword) {
             return res.status(400).json({
                 success: false,
                 error: 'Todos los campos son obligatorios'
@@ -97,10 +112,17 @@ router.post('/change-password', async (req, res) => {
             });
         }
 
-        if (newPassword.length < 8) {
+        if (newPassword.length < 8 || newPassword.length > 16) {
             return res.status(400).json({
                 success: false,
-                error: 'La nueva contraseña debe tener al menos 8 caracteres'
+                error: 'La nueva contraseña debe tener entre 8 y 16 caracteres'
+            });
+        }
+
+        if (!PASSWORD_RE.test(newPassword)) {
+            return res.status(400).json({
+                success: false,
+                error: 'La nueva contraseña solo puede tener letras sin acentos, números y símbolos comunes (sin ñ ni acentos)'
             });
         }
 
@@ -126,6 +148,7 @@ router.post('/change-password', async (req, res) => {
         const isCurrentPasswordValid = await bcrypt.compare(currentPassword, currentHashedPassword);
 
         if (!isCurrentPasswordValid) {
+            registerPasswordChangeFailure(accountId);
             await connection.rollback();
             return res.status(400).json({
                 success: false,
@@ -158,6 +181,12 @@ router.post('/change-password', async (req, res) => {
 
         // 6. Confirmar transacción
         await connection.commit();
+
+        // Las demás sesiones de esta cuenta dejan de valer (por si alguien tenía una robada).
+        // La sesión actual sigue: el navegador cierra sesión por su cuenta tras el cambio.
+        clearPasswordChangeFailures(accountId);
+        markPasswordChanged(accountId);
+        req.session.user.loginAt = Date.now() + 1;
 
         // 7. Registrar el cambio (opcional)
         // console.log(`Contraseña cambiada para cuenta ID: ${accountId}, Usuario: ${username}`);

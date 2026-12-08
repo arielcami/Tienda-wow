@@ -1,6 +1,7 @@
 import database from '../config/database.js';
 import bcrypt from 'bcryptjs';
 import { isBlocked, registerFailure, registerSuccess } from '../util/loginLimiter.js';
+import { isAccountBanned, BANNED_MESSAGE } from '../util/accountGuard.js';
 
 const { authPool, charactersPool } = database;
 
@@ -20,6 +21,9 @@ class AuthModel {
             return { success: false, message: `Demasiados intentos fallidos. Intenta de nuevo en ${block.retryInMin} minuto(s).` };
         }
 
+        // true en cuanto este intento se contó como fallido (para no contarlo dos veces)
+        let falloContado = false;
+
         try {
             const [rows] = await authPool.execute(
                 'SELECT * FROM aa_tienda_login WHERE accountUsername = ?',
@@ -28,6 +32,7 @@ class AuthModel {
 
             if (rows.length === 0) {
                 registerFailure(username, ip);
+                falloContado = true;
                 return INVALID;
             }
 
@@ -37,14 +42,27 @@ class AuthModel {
             const passwordMatch = await bcrypt.compare(password, user.password);
 
             if (!passwordMatch) {
-                // Incrementar intentos fallidos
-                // Se sigue contando en la BD como registro, pero ya no bloquea la cuenta para siempre
-                await authPool.execute(
-                    'UPDATE aa_tienda_login SET try = try + 1 WHERE accountUsername = ?',
-                    [username]
-                );
+                // Primero se cuenta el fallo en el limitador: así, pase lo que pase con la base de datos,
+                // el intento siempre frena a quien prueba contraseñas.
                 registerFailure(username, ip);
+                falloContado = true;
+
+                // Contador en la BD solo como registro. LEAST evita pasarse del máximo de la columna
+                // (TINYINT, 127): antes, al llegar a 127 el UPDATE fallaba y el límite de intentos se perdía.
+                try {
+                    await authPool.execute(
+                        'UPDATE aa_tienda_login SET try = LEAST(try + 1, 100) WHERE accountUsername = ?',
+                        [username]
+                    );
+                } catch (contadorError) {
+                    console.error('Error actualizando el contador de intentos:', contadorError);
+                }
                 return INVALID;
+            }
+
+            // Cuenta suspendida en el juego: no entra a la tienda
+            if (await isAccountBanned(user.accountId)) {
+                return { success: false, message: BANNED_MESSAGE };
             }
 
             registerSuccess(username);
@@ -62,6 +80,10 @@ class AuthModel {
 
         } catch (error) {
             console.error('Error en login:', error);
+            // Un error también cuenta como intento: provocar errores no sirve para saltarse el límite
+            if (!falloContado) {
+                registerFailure(username, ip);
+            }
             return { success: false, message: 'Error del servidor' };
         }
     }

@@ -28,6 +28,18 @@ export function nombreRaza(id: number, genero = 0) {
 export function colorClase(id: number) {
   return coloresClase[id] ?? 'var(--texto)';
 }
+
+// Algunas tablas (el ranking PVP) guardan la clase como texto en español: "Guerrero", "Cazadora"...
+// Se compara sin mayúsculas ni tildes, con las dos formas de género.
+const sinTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const clasePorNombre = new Map<string, number>(
+  Object.entries(clases).flatMap(([id, formas]) => formas.map((f) => [sinTildes(f), Number(id)] as [string, number])),
+);
+/** Color de clase a partir del nombre en español. Si el nombre no se reconoce, el color normal del texto. */
+export function colorClaseNombre(nombre: string | null | undefined) {
+  const id = nombre ? clasePorNombre.get(sinTildes(nombre)) : undefined;
+  return id ? colorClase(id) : 'var(--texto)';
+}
 export function faccion(raza: number): 'Alianza' | 'Horda' {
   return ALIANZA.has(raza) ? 'Alianza' : 'Horda';
 }

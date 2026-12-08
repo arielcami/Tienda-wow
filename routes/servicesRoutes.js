@@ -2,6 +2,7 @@ import express from 'express';
 import ServiceModel from '../models/serviceModel.js';
 import database from '../config/database.js';
 import { listProfessions, professionFromDetails } from '../util/professions.js';
+import { rejectBanned, publicMessage } from '../util/accountGuard.js';
 
 const router = express.Router();
 
@@ -38,7 +39,7 @@ router.get('/characters', requireAuth, async (req, res) => {
     }
 });
 
-router.post('/validate', requireAuth, async (req, res) => {
+router.post('/validate', requireAuth, rejectBanned, async (req, res) => {
     try {
         const { characterGuid, serviceId, profession } = req.body;
         const accountId = req.session.user.accountId;
@@ -56,12 +57,12 @@ router.post('/validate', requireAuth, async (req, res) => {
         console.error('Error validando servicio:', error);
         res.status(400).json({
             success: false,
-            error: error.message
+            error: publicMessage(error)
         });
     }
 });
 
-router.post('/purchase', requireAuth, async (req, res) => {
+router.post('/purchase', requireAuth, rejectBanned, async (req, res) => {
     try {
         const { characterGuid, serviceId, profession } = req.body;
         const accountId = req.session.user.accountId;
@@ -85,7 +86,7 @@ router.post('/purchase', requireAuth, async (req, res) => {
         console.error('Error en compra de servicio:', error);
         res.status(400).json({
             success: false,
-            error: error.message
+            error: publicMessage(error)
         });
     }
 });

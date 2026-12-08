@@ -3,7 +3,7 @@ import session from 'express-session';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import database from './config/database.js';
+import { sessionGuard } from './util/accountGuard.js';
 
 
 // Para manejar __dirname en ES modules
@@ -17,8 +17,7 @@ import purchaseRoutes from './routes/purchaseRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import servicesRoutes from './routes/servicesRoutes.js';
 import accountRoutes from './routes/accountRoutes.js';
-
-const { authPool } = database;
+import rankingRoutes from './routes/rankingRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -65,6 +64,9 @@ app.use(session({
     }
 }));
 
+// Sesiones anuladas: si la contraseña de la cuenta cambió después de iniciar esta sesión, deja de valer
+app.use(sessionGuard);
+
 // Middleware para verificar autenticación
 const requireAuth = (req, res, next) => {
     if (req.session.user) {
@@ -74,66 +76,35 @@ const requireAuth = (req, res, next) => {
     }
 };
 
-// Middleware para verificar admin
-const requireAdmin = async (req, res, next) => {
-    try {
-        if (!req.session.user || !req.session.user.username) {
-            return res.status(401).json({
-                error: 'Acceso denegado: No autenticado'
-            });
-        }
-
-        const username = req.session.user.username;
-
-        const [rows] = await authPool.execute(
-            'SELECT id FROM account WHERE username = ?',
-            [username]
-        );
-
-        if (rows.length === 0) {
-            return res.status(403).json({
-                error: 'Acceso denegado: Cuenta no encontrada'
-            });
-        }
-
-        const accountId = rows[0].id;
-
-        if (accountId !== 1) {
-            return res.status(403).json({
-                error: 'Acceso denegado: No tiene permisos de administrador'
-            });
-        }
-
-        req.adminAccountId = accountId;
-        req.adminUsername = username;
-
-        next();
-
-    } catch (error) {
-        console.error('Error en middleware admin:', error);
-        return res.status(500).json({
-            error: 'Error interno del servidor'
-        });
-    }
-};
-
-// ¿La cuenta es la de administrador? (ID 1)
-async function esAdmin(username) {
-    const [rows] = await authPool.execute(
-        'SELECT id FROM account WHERE username = ?',
-        [username]
-    );
-    return rows.length > 0 && rows[0].id === 1;
+// ¿La sesión es de la cuenta de administrador? (ID 1)
+// Se usa el ID guardado en la sesión al iniciar sesión, no el nombre de usuario:
+// así ningún nombre parecido (mayúsculas, acentos) puede confundirse con el del admin.
+function esAdmin(user) {
+    return Boolean(user) && Number(user.accountId) === 1;
 }
 
-// Va antes de las rutas de /api/admin: cualquier jugador con sesión puede preguntar si es admin.
-app.get('/api/admin/check', requireAuth, async (req, res) => {
-    try {
-        res.json({ isAdmin: await esAdmin(req.session.user.username) });
-    } catch (error) {
-        console.error('Error verificando admin:', error);
-        res.status(500).json({ error: 'Error del servidor' });
+// Middleware para verificar admin
+const requireAdmin = (req, res, next) => {
+    if (!req.session.user) {
+        return res.status(401).json({
+            error: 'Acceso denegado: No autenticado'
+        });
     }
+
+    if (!esAdmin(req.session.user)) {
+        return res.status(403).json({
+            error: 'Acceso denegado: No tiene permisos de administrador'
+        });
+    }
+
+    req.adminAccountId = 1;
+    req.adminUsername = req.session.user.username;
+    next();
+};
+
+// Va antes de las rutas de /api/admin: cualquier jugador con sesión puede preguntar si es admin.
+app.get('/api/admin/check', requireAuth, (req, res) => {
+    res.json({ isAdmin: esAdmin(req.session.user) });
 });
 
 // Usar rutas
@@ -143,6 +114,7 @@ app.use('/api/purchase', purchaseRoutes);
 app.use('/api/admin', requireAdmin, adminRoutes);
 app.use('/api/services', requireAuth, servicesRoutes);
 app.use('/api/account', requireAuth, accountRoutes);
+app.use('/api/rankings', requireAuth, rankingRoutes);
 
 // Servir archivos estáticos
 app.use('/icons', express.static(path.join(__dirname, 'public/icon_images')));
@@ -165,17 +137,17 @@ app.get('/tienda', requireAuth, (req, res) => {
     res.sendFile(path.join(__dirname, 'views/tienda.html'));
 });
 
+// PVP Rankings (protegida): cualquier jugador con sesión
+app.get('/rankings', requireAuth, (req, res) => {
+    res.sendFile(path.join(__dirname, 'views/rankings.html'));
+});
+
 // Ruta del panel admin (protegida): sin sesión lleva al login; sin permisos, a la tienda
-app.get('/admin', requireAuth, async (req, res) => {
-    try {
-        if (!(await esAdmin(req.session.user.username))) {
-            return res.redirect('/tienda');
-        }
-        res.sendFile(path.join(__dirname, 'views/admin.html'));
-    } catch (error) {
-        console.error('Error abriendo el panel admin:', error);
-        res.status(500).send('Error del servidor');
+app.get('/admin', requireAuth, (req, res) => {
+    if (!esAdmin(req.session.user)) {
+        return res.redirect('/tienda');
     }
+    res.sendFile(path.join(__dirname, 'views/admin.html'));
 });
 
 app.listen(PORT, '0.0.0.0', () => {
@@ -185,6 +157,7 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log('  • Registro: http://localhost:' + PORT + '/auth/register');
     console.log('  • Tienda: http://localhost:' + PORT + '/tienda (requiere login)');
     console.log('  • Servicios: http://localhost:' + PORT + '/servicios (requiere login)');
+    console.log('  • PVP Rankings: http://localhost:' + PORT + '/rankings (requiere login)');
     console.log('  • Admin: http://localhost:' + PORT + '/admin (solo ID 1)');
     console.log('  • Tooltips: http://localhost:' + PORT + '/tooltips/ (imágenes estáticas)');
 });

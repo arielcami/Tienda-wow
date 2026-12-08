@@ -57,9 +57,10 @@ function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
   const [error, setError] = useState<{ campo?: 'actual' | 'nueva'; msg: string } | null>(null);
   const [estado, setEstado] = useState<'editando' | 'enviando' | 'listo'>('editando');
 
-  const largo = nueva.length >= 8;
+  const largo = nueva.length >= 8 && nueva.length <= 16;
+  const simple = nueva.length > 0 && /^[\x20-\x7E]+$/.test(nueva);
   const coincide = nueva.length > 0 && nueva === repetir;
-  const valido = actual.length > 0 && largo && coincide;
+  const valido = actual.length > 0 && largo && simple && coincide;
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -104,7 +105,7 @@ function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
         <label className="campo-etiqueta" htmlFor="clave-repetir">Repite la contraseña nueva</label>
         <PasswordInput id="clave-repetir" autoComplete="new-password" value={repetir} onChange={(e) => setRepetir(e.target.value)} invalid={repetir.length > 0 && !coincide} aria-describedby="clave-reqs" />
       </div>
-      <Requisitos id="clave-reqs" items={[{ ok: largo, text: 'Al menos 8 caracteres' }, { ok: coincide, text: 'Las dos contraseñas coinciden' }]} />
+      <Requisitos id="clave-reqs" items={[{ ok: largo, text: 'Entre 8 y 16 caracteres' }, { ok: simple, text: 'Sin ñ ni acentos' }, { ok: coincide, text: 'Las dos contraseñas coinciden' }]} />
       {error && !error.campo && <Aviso kind="error">{error.msg}</Aviso>}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         <button type="submit" className="btn btn-primario" disabled={!valido || estado === 'enviando'}>
@@ -138,7 +139,10 @@ function Historial() {
         const personaje = p.character_name as string | undefined;
         const costo = p.price_paid as number | undefined;
         const cuando = fecha(p.completed_at ?? p.created_at);
-        const estado = p.status === 'pending' ? 'Pendiente de entrega' : p.status === 'cancelled' ? 'Cancelada, tokens devueltos' : '';
+        const estado = p.status === 'pending' ? 'Pendiente de entrega'
+          : p.status === 'cancelled' ? 'Cancelada, tokens devueltos'
+          : p.status === 'failed' ? 'En revisión: si no se aplicó, avisa a un GM'
+          : '';
         return (
           <li key={i}>
             <div>

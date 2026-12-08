@@ -149,6 +149,23 @@ export type ProfessionPurchase = {
   created_at: string;
 };
 
+/** Ranking PVP: clase y raza llegan como texto en español (así las guarda el script del juego). */
+export type RankPlayer = {
+  guid: number;
+  name: string;
+  level: number;
+  className: string;
+  raceName: string;
+  /** 0 masculino, 1 femenino. Reservado para los íconos de raza. */
+  gender: 0 | 1;
+  won: number;
+  lost: number;
+  position: number;
+};
+export type RankPlayerDetail = RankPlayer & { rivals: number };
+export type RankRival = { guid: number; name: string; className: string | null; times: number };
+export type RankRivalsPage = { page: number; pages: number; total: number; rivals: RankRival[] };
+
 /* ------------------------------- Endpoints ------------------------------- */
 
 export const endpoints = {
@@ -162,7 +179,7 @@ export const endpoints = {
       body: { characterGuid, itemEntry, characterName },
     }),
   confirmItem: (characterGuid: number, itemEntry: number, characterName: string, rating: number) =>
-    api<{ newBalance: number; averageRating: string; message: string }>('/api/purchase/confirm', {
+    api<{ newBalance: number; averageRating: string; message: string; uncertain?: boolean }>('/api/purchase/confirm', {
       body: { characterGuid, itemEntry, characterName, rating },
     }),
 
@@ -172,7 +189,7 @@ export const endpoints = {
   validateService: (characterGuid: number, serviceId: number, profession?: string) =>
     api('/api/services/validate', { body: { characterGuid, serviceId, profession } }),
   purchaseService: (characterGuid: number, serviceId: number, characterName: string, profession?: string) =>
-    api<{ newBalance: number; message?: string; serviceName: string; serviceCost?: number; pending?: boolean }>('/api/services/purchase', {
+    api<{ newBalance: number; message?: string; serviceName: string; serviceCost?: number; pending?: boolean; uncertain?: boolean }>('/api/services/purchase', {
       body: { characterGuid, serviceId, characterName, profession },
     }),
   professions: () => api<{ professions: Profession[] }>('/api/services/professions').then((r) => r.professions || []),
@@ -181,6 +198,13 @@ export const endpoints = {
   accountInfo: () => api<{ account: AccountInfo }>('/api/account/info').then((r) => r.account),
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
     api<{ message: string }>('/api/account/change-password', { body: { currentPassword, newPassword, confirmPassword } }),
+
+  rankings: (top: 10 | 50) => api<{ players: RankPlayer[] }>(`/api/rankings?top=${top}`).then((r) => r.players || []),
+  rankingSearch: (q: string) => api<{ players: RankPlayer[] }>(`/api/rankings/search?q=${encodeURIComponent(q)}`).then((r) => r.players || []),
+  rankingPlayer: (guid: number) => api<{ player: RankPlayerDetail }>(`/api/rankings/player/${guid}`).then((r) => r.player),
+  /** side 'won': a quién ha derrotado más veces. side 'lost': quién lo ha derrotado más veces. */
+  rankingRivals: (guid: number, side: 'won' | 'lost', page: number) =>
+    api<RankRivalsPage>(`/api/rankings/player/${guid}/rivals?side=${side}&page=${page}`),
 
   register: (username: string, password: string, confirmPassword: string) =>
     api<{ message: string }>('/auth/register', { body: { username, password, confirmPassword } }),

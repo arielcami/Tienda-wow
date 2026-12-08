@@ -227,7 +227,7 @@ function Detalle({ item, onClose, onBought }: { item: Item | null; onClose: () =
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [saldoPrevio, setSaldoPrevio] = useState<number | null>(null);
-  const [resultado, setResultado] = useState<{ newBalance: number; averageRating: string } | null>(null);
+  const [resultado, setResultado] = useState<{ newBalance: number; averageRating: string; message?: string; uncertain?: boolean } | null>(null);
   const [verTooltip, setVerTooltip] = useState(true);
 
   useEffect(() => {
@@ -267,7 +267,9 @@ function Detalle({ item, onClose, onBought }: { item: Item | null; onClose: () =
       setResultado(r);
       setTokens(Number(r.newBalance));
       setPaso(3);
-      toast({ kind: 'ok', title: `${item.name} va camino al buzón de ${pj.name}` });
+      toast(r.uncertain
+        ? { kind: 'error', title: 'No pudimos confirmar el envío', detail: r.message }
+        : { kind: 'ok', title: `${item.name} va camino al buzón de ${pj.name}` });
       onBought();
     } catch (e) {
       setError(mensajeDe(e));
@@ -293,8 +295,8 @@ function Detalle({ item, onClose, onBought }: { item: Item | null; onClose: () =
     cuerpo = (
       <div className="listo">
         <span className="listo-icono"><LuMail aria-hidden="true" /></span>
-        <h3 className="titulo-seccion">Enviado a {pj.name}</h3>
-        <p className="texto-guia">Abre el buzón de tu personaje en el juego para recogerlo.</p>
+        <h3 className="titulo-seccion">{resultado.uncertain ? 'Compra en revisión' : `Enviado a ${pj.name}`}</h3>
+        <p className="texto-guia">{resultado.uncertain ? resultado.message : 'Abre el buzón de tu personaje en el juego para recogerlo.'}</p>
         <dl className="datos" style={{ width: '100%' }}>
           <dt>Pagaste</dt><dd><Tokens value={item.token_cost} /></dd>
           <dt>Tu saldo ahora</dt><dd><Tokens value={resultado.newBalance} /></dd>

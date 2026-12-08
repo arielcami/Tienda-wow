@@ -40,7 +40,7 @@ function SessionProvider({ children }: { children: ReactNode }) {
 
 /* -------------------------------- Cabecera -------------------------------- */
 
-type Section = 'tienda' | 'servicios' | 'admin';
+type Section = 'tienda' | 'servicios' | 'rankings' | 'admin';
 
 function MenuCuenta({ onAccount }: { onAccount: () => void }) {
   const { username } = useSession();
@@ -83,6 +83,7 @@ function Cabecera({ section }: { section: Section }) {
   const links: { id: Section; href: string; label: string }[] = [
     { id: 'tienda', href: '/tienda', label: 'Tienda' },
     { id: 'servicios', href: '/servicios', label: 'Servicios' },
+    { id: 'rankings', href: '/rankings', label: 'PVP Rankings' },
   ];
   if (isAdmin) links.push({ id: 'admin', href: '/admin', label: 'Administración' });
 

@@ -109,6 +109,10 @@ class ItemModel {
             console.log(`[SOAP] ${result}`);
         } catch (error) {
             console.error('Error enviando item por correo:', error);
+            // Resultado incierto (el worldserver no respondió a tiempo): se pasa tal cual para tratarlo aparte
+            if (error.uncertain) {
+                throw error;
+            }
             throw new Error('Error al enviar el item por correo: ' + error.message);
         }
     }
@@ -233,7 +237,7 @@ class ItemModel {
             );
             const newTokenBalance = balanceRows[0].tokens;
 
-            await connection.execute(
+            const [compra] = await connection.execute(
                 'INSERT INTO aa_tienda_purchases (playerId, playerName, purchase, amount, estado, rated) VALUES (?, ?, ?, 1, 1, 1)',
                 [characterGuid, characterName, itemEntry]
             );
@@ -255,8 +259,22 @@ class ItemModel {
             const totalRatings = ratingStats[0].total_ratings;
 
             // El envío va al final: si algo anterior falla, no se entrega nada y se revierte el cobro.
-            // Si el envío falla, el catch hace rollback y los tokens vuelven al jugador.
-            await this.sendItemByMail(characterName, itemEntry, itemName);
+            // Si el worldserver RECHAZA el envío, el catch hace rollback y los tokens vuelven al jugador.
+            // Si NO RESPONDE a tiempo, el ítem pudo haberse enviado igual: no se devuelven los tokens
+            // (antes eso permitía recibir objetos gratis en momentos de lag) y la compra queda en revisión.
+            let enRevision = false;
+            try {
+                await this.sendItemByMail(characterName, itemEntry, itemName);
+            } catch (envioError) {
+                if (!envioError.uncertain) {
+                    throw envioError;
+                }
+                enRevision = true;
+                // estado 2 = por revisar (1 = entregada)
+                await connection.execute('UPDATE aa_tienda_purchases SET estado = 2 WHERE id = ?', [compra.insertId]);
+                console.error(`[REVISAR] Compra de ítem #${compra.insertId}: ${itemName} (${itemEntry}) para ${characterName} ` +
+                    `(cuenta ${accountId}). El worldserver no respondió a tiempo; comprobar si el correo llegó.`);
+            }
 
             try {
                 await connection.commit();
@@ -273,6 +291,21 @@ class ItemModel {
                 );
             } catch (statsError) {
                 console.error('Error actualizando estadísticas del item:', statsError);
+            }
+
+            if (enRevision) {
+                return {
+                    success: true,
+                    uncertain: true,
+                    newBalance: newTokenBalance,
+                    itemName: itemName,
+                    itemCost: itemCost,
+                    itemEntry: itemEntry,
+                    characterGuid: characterGuid,
+                    message: `El servidor del juego tardó en responder y no pudimos confirmar el envío. ` +
+                        `Revisa el buzón de ${characterName} en unos minutos; si ${itemName} no llega, ` +
+                        `avisa a un GM con el número de compra #${compra.insertId}.`
+                };
             }
 
             return {

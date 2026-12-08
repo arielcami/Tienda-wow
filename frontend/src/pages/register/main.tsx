@@ -17,10 +17,11 @@ function Registro() {
   const u = usuario.trim();
   const reqUsuario = [
     { ok: u.length >= 3 && u.length <= 16, text: 'Entre 3 y 16 caracteres' },
-    { ok: u.length > 0 && !/\s/.test(usuario.trim()), text: 'Sin espacios' },
+    { ok: /^[A-Za-z0-9]+$/.test(u), text: 'Solo letras y números (sin espacios, acentos ni símbolos)' },
   ];
   const reqClave = [
-    { ok: clave.length >= 8, text: 'Al menos 8 caracteres' },
+    { ok: clave.length >= 8 && clave.length <= 16, text: 'Entre 8 y 16 caracteres' },
+    { ok: clave.length > 0 && /^[\x20-\x7E]+$/.test(clave), text: 'Sin ñ ni acentos' },
     { ok: clave.length > 0 && clave === repetir, text: 'Las dos contraseñas coinciden' },
   ];
   const valido = [...reqUsuario, ...reqClave].every((r) => r.ok);
