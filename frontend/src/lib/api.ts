@@ -166,6 +166,41 @@ export type RankPlayerDetail = RankPlayer & { rivals: number };
 export type RankRival = { guid: number; name: string; className: string | null; times: number };
 export type RankRivalsPage = { page: number; pages: number; total: number; rivals: RankRival[] };
 
+/** Arenas: tablas oficiales de AzerothCore. Raza y clase llegan como id (se traducen con lib/wow). */
+export type ArenaType = 2 | 3 | 5;
+export type ArenaRecord = { games: number; wins: number };
+export type ArenaMember = {
+  guid: number;
+  name: string;
+  race: number;
+  class: number;
+  gender: 0 | 1;
+  level: number;
+  captain: boolean;
+  personalRating: number;
+  /** MMR de la modalidad del equipo; null si el personaje aún no tiene registro. */
+  mmr: number | null;
+  maxMmr: number | null;
+  season: ArenaRecord;
+  week: ArenaRecord;
+};
+export type ArenaTeam = {
+  id: number;
+  name: string;
+  type: ArenaType;
+  rating: number;
+  captainGuid: number;
+  season: ArenaRecord;
+  week: ArenaRecord;
+  /** Colores del estandarte en #rrggbb. */
+  colors: { background: string; emblem: string; border: string };
+  /** Puesto en vivo por rating; null si el equipo no ha jugado esta temporada. */
+  position: number | null;
+  /** Promedio del MMR de los integrantes. */
+  mmr: number | null;
+  members: ArenaMember[];
+};
+
 /* ------------------------------- Endpoints ------------------------------- */
 
 export const endpoints = {
@@ -205,6 +240,13 @@ export const endpoints = {
   /** side 'won': a quién ha derrotado más veces. side 'lost': quién lo ha derrotado más veces. */
   rankingRivals: (guid: number, side: 'won' | 'lost', page: number) =>
     api<RankRivalsPage>(`/api/rankings/player/${guid}/rivals?side=${side}&page=${page}`),
+
+  arena: (type: ArenaType, top: 10 | 30) => api<{ teams: ArenaTeam[] }>(`/api/arena?type=${type}&top=${top}`).then((r) => r.teams || []),
+  /** Busca en todas las modalidades, por nombre de equipo o de integrante. Incluye equipos sin partidos. */
+  arenaSearch: (q: string) => api<{ teams: ArenaTeam[] }>(`/api/arena/search?q=${encodeURIComponent(q)}`).then((r) => r.teams || []),
+  /** Equipos de los personajes de la cuenta con sesión. */
+  arenaMine: () => api<{ teams: ArenaTeam[] }>('/api/arena/mine').then((r) => r.teams || []),
+  arenaTeam: (id: number) => api<{ team: ArenaTeam }>(`/api/arena/team/${id}`).then((r) => r.team),
 
   register: (username: string, password: string, confirmPassword: string) =>
     api<{ message: string }>('/auth/register', { body: { username, password, confirmPassword } }),

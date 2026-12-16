@@ -40,6 +40,24 @@ export function colorClaseNombre(nombre: string | null | undefined) {
   const id = nombre ? clasePorNombre.get(sinTildes(nombre)) : undefined;
   return id ? colorClase(id) : 'var(--texto)';
 }
+
+// Retratos de raza en /assets/race_icons_pro (versión HD): <raza>_male.png y <raza>_female.png
+const archivosRaza: Record<number, string> = {
+  1: 'human', 2: 'orc', 3: 'dwarf', 4: 'nightelf', 5: 'undead',
+  6: 'tauren', 7: 'gnome', 8: 'troll', 10: 'bloodelf', 11: 'draenei',
+};
+const razaPorNombre = new Map<string, number>(
+  Object.entries(razas).flatMap(([id, formas]) => formas.map((f) => [sinTildes(f), Number(id)] as [string, number])),
+);
+/** Retrato de la raza a partir de su id (1 humano, 2 orco...) y el género (0 hombre, 1 mujer). null si no se reconoce. */
+export function retratoRaza(id: number, genero = 0) {
+  return archivosRaza[id] ? `/assets/race_icons_pro/${archivosRaza[id]}_${genero === 1 ? 'female' : 'male'}.png` : null;
+}
+/** Igual, a partir del nombre en español (así llega en el ranking de duelos). */
+export function retratoRazaNombre(nombre: string | null | undefined, genero = 0) {
+  const id = nombre ? razaPorNombre.get(sinTildes(nombre)) : undefined;
+  return id ? retratoRaza(id, genero) : null;
+}
 export function faccion(raza: number): 'Alianza' | 'Horda' {
   return ALIANZA.has(raza) ? 'Alianza' : 'Horda';
 }

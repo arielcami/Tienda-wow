@@ -1,26 +1,36 @@
-import { useState } from 'react';
-import { LuChevronLeft, LuChevronRight, LuCrown, LuMedal, LuSearch, LuSwords } from 'react-icons/lu';
+import { useState, type ReactNode } from 'react';
+import { LuChevronLeft, LuChevronRight, LuSearch, LuSwords } from 'react-icons/lu';
 import { endpoints, type RankPlayer } from '../../lib/api';
-import { useAsync, useDebounced } from '../../lib/hooks';
-import { colorClaseNombre, n } from '../../lib/wow';
+import { useAsync, useDebounced, useQueryParam } from '../../lib/hooks';
+import { colorClaseNombre, n, retratoRazaNombre } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Sheet, Vacio } from '../../ui/ui';
+import { Arenas } from './arenas';
+import { PODIO, pct } from './comun';
 import './rankings.css';
 
-/** % de victorias redondeado; sin duelos no hay porcentaje. */
-function pct(won: number, lost: number) {
-  const total = won + lost;
-  return total > 0 ? `${Math.round((won * 100) / total)}%` : '—';
+/** Página PVP Rankings: dos vistas en pestañas, Duelos y Arenas. ?v=arenas abre directamente Arenas.
+ *  Cada vista pinta su propio encabezado (título, guía y buscador) y debajo las pestañas. */
+function Pagina() {
+  const [vista, setVista] = useQueryParam('v', 'duelos');
+  const arenas = vista === 'arenas';
+  const pestanas = (
+    <div className="segmentos ranking-vistas" role="tablist" aria-label="Tipo de ranking">
+      <button type="button" role="tab" aria-selected={!arenas} onClick={() => setVista('duelos')}>Duelos</button>
+      <button type="button" role="tab" aria-selected={arenas} onClick={() => setVista('arenas')}>Arenas</button>
+    </div>
+  );
+  return arenas ? <Arenas pestanas={pestanas} /> : <Rankings pestanas={pestanas} />;
 }
 
-// Oro, plata y bronce para los tres primeros puestos
-const PODIO = [
-  { icon: LuCrown, tono: '#ffd100', titulo: 'Campeón' },
-  { icon: LuMedal, tono: '#d9d4c7', titulo: 'Segundo puesto' },
-  { icon: LuMedal, tono: '#d08a4a', titulo: 'Tercer puesto' },
-];
+/** Retrato de la raza (con su género). Si la raza no se reconoce no se muestra nada.
+ *  alt vacío: la raza ya aparece escrita al lado. */
+function Retrato({ p, className }: { p: RankPlayer; className: string }) {
+  const src = retratoRazaNombre(p.raceName, p.gender);
+  return src ? <img className={className} src={src} alt="" width={95} height={95} decoding="async" /> : null;
+}
 
-function Rankings() {
+function Rankings({ pestanas }: { pestanas: ReactNode }) {
   const [top, setTop] = useState<10 | 50>(10);
   const [texto, setTexto] = useState('');
   const q = useDebounced(texto.trim(), 300);
@@ -55,6 +65,7 @@ function Rankings() {
           />
         </div>
       </div>
+      {pestanas}
 
       {lista.error ? (
         <Aviso kind="error">
@@ -78,10 +89,16 @@ function Rankings() {
             <ol className="podio">
               {podio.map((p, i) => {
                 const m = PODIO[i];
+                const retrato = retratoRazaNombre(p.raceName, p.gender);
                 return (
                   <li key={p.guid}>
                     <button type="button" className="podio-carta" style={{ ['--tono' as string]: m.tono }} onClick={() => setAbierto(p)}>
-                      <span className="podio-icono" aria-hidden="true"><m.icon /></span>
+                      {/* Con retrato, la corona o medalla pasa a ser una insignia en la esquina */}
+                      <span className={'podio-icono' + (retrato ? ' con-retrato' : '')} aria-hidden="true">
+                        {retrato && <img src={retrato} alt="" width={95} height={95} decoding="async" />}
+                        <m.icon />
+                      </span>
+                      <span className="podio-remaches" aria-hidden="true" />
                       <span className="sr-only">{m.titulo}: </span>
                       <span className="podio-nombre" style={{ color: colorClaseNombre(p.className) }}>{p.name}</span>
                       <span className="texto-meta">{p.raceName} · {p.className}</span>
@@ -131,10 +148,15 @@ function Tabla({ jugadores, onOpen }: { jugadores: RankPlayer[]; onOpen: (p: Ran
             <tr key={p.guid} onClick={() => onOpen(p)}>
               <td className="col-puesto num">{p.position}</td>
               <td>
-                <button type="button" className="ranking-nombre" style={{ color: colorClaseNombre(p.className) }} onClick={(e) => { e.stopPropagation(); onOpen(p); }}>
-                  {p.name}
-                </button>
-                <span className="texto-meta ranking-sub">Nivel {p.level}<span className="solo-movil"> · {p.className}</span></span>
+                <div className="ranking-jugador">
+                  <Retrato p={p} className="ranking-retrato" />
+                  <div>
+                    <button type="button" className="ranking-nombre" style={{ color: colorClaseNombre(p.className) }} onClick={(e) => { e.stopPropagation(); onOpen(p); }}>
+                      {p.name}
+                    </button>
+                    <span className="texto-meta ranking-sub">Nivel {p.level}<span className="solo-movil"> · {p.className}</span></span>
+                  </div>
+                </div>
               </td>
               <td className="col-clase texto-meta">{p.raceName} · {p.className}</td>
               <td className="der num gana">{n(p.won)}</td>
@@ -159,8 +181,11 @@ function Detalle({ jugador, onClose }: { jugador: RankPlayer | null; onClose: ()
       label={`Duelos de ${jugador.name}`}
       header={
         <div className="detalle-jugador">
-          <h2 className="titulo-seccion" style={{ color: colorClaseNombre(jugador.className) }}>{jugador.name}</h2>
-          <p className="texto-meta">Puesto <strong className="puesto num">#{jugador.position}</strong> · Nivel {jugador.level} · {jugador.raceName} · {jugador.className}</p>
+          <Retrato p={jugador} className="detalle-retrato" />
+          <div className="detalle-textos">
+            <h2 className="titulo-seccion" style={{ color: colorClaseNombre(jugador.className) }}>{jugador.name}</h2>
+            <p className="texto-meta">Puesto <strong className="puesto num">#{jugador.position}</strong> · Nivel {jugador.level} · {jugador.raceName} · {jugador.className}</p>
+          </div>
         </div>
       }
     >
@@ -246,6 +271,6 @@ function Rivales({ guid, side, titulo, vacio }: { guid: number; side: 'won' | 'l
 
 mount(
   <AppPage section="rankings">
-    <Rankings />
+    <Pagina />
   </AppPage>,
 );

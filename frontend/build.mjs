@@ -139,6 +139,8 @@ function writeHtml(metafile) {
 
 function finish(result) {
   copyDir(path.join(here, 'static', 'fonts'), path.join(assetsDir, 'fonts'));
+  // Retratos de raza del ranking PVP, versión HD (assets se limpia en cada build, por eso se copian siempre)
+  copyDir(path.join(here, 'static', 'race_icons_pro'), path.join(assetsDir, 'race_icons_pro'));
   // site.json se copia solo si no existe: así no pisamos tu realmlist al recompilar.
   const siteTarget = path.join(outRoot, 'public', 'site.json');
   if (!fs.existsSync(siteTarget)) fs.copyFileSync(path.join(here, 'static', 'site.json'), siteTarget);
