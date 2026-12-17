@@ -125,8 +125,8 @@
 .rivales-lista[aria-busy='true'] { opacity: 0.55; }
 .paginas { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
 
-/* ---------- Pestañas (Duelos | Arenas) y modalidades ---------- */
-.ranking-vistas { max-width: 20rem; margin-bottom: var(--s-5); }
+/* ---------- Pestañas (Duelos | Arenas | Muertes totales) y modalidades ---------- */
+.ranking-vistas { max-width: 30rem; margin-bottom: var(--s-5); }
 .arena-modos { max-width: 16rem; margin-bottom: var(--s-4); }
 
 /* ---------- Arenas ---------- */

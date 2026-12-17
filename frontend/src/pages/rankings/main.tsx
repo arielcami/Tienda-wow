@@ -6,21 +6,27 @@ import { colorClaseNombre, n, retratoRazaNombre } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Sheet, Vacio } from '../../ui/ui';
 import { Arenas } from './arenas';
+import { Muertes } from './muertes';
 import { PODIO, pct } from './comun';
 import './rankings.css';
 
-/** Página PVP Rankings: dos vistas en pestañas, Duelos y Arenas. ?v=arenas abre directamente Arenas.
+/** Página PVP Rankings: tres vistas en pestañas, Duelos, Arenas y Muertes totales.
+ *  ?v=arenas o ?v=muertes abren directamente esa vista.
  *  Cada vista pinta su propio encabezado (título, guía y buscador) y debajo las pestañas. */
 function Pagina() {
   const [vista, setVista] = useQueryParam('v', 'duelos');
   const arenas = vista === 'arenas';
+  const muertes = vista === 'muertes';
   const pestanas = (
     <div className="segmentos ranking-vistas" role="tablist" aria-label="Tipo de ranking">
-      <button type="button" role="tab" aria-selected={!arenas} onClick={() => setVista('duelos')}>Duelos</button>
+      <button type="button" role="tab" aria-selected={!arenas && !muertes} onClick={() => setVista('duelos')}>Duelos</button>
       <button type="button" role="tab" aria-selected={arenas} onClick={() => setVista('arenas')}>Arenas</button>
+      <button type="button" role="tab" aria-selected={muertes} onClick={() => setVista('muertes')}>Muertes totales</button>
     </div>
   );
-  return arenas ? <Arenas pestanas={pestanas} /> : <Rankings pestanas={pestanas} />;
+  if (arenas) return <Arenas pestanas={pestanas} />;
+  if (muertes) return <Muertes pestanas={pestanas} />;
+  return <Rankings pestanas={pestanas} />;
 }
 
 /** Retrato de la raza (con su género). Si la raza no se reconoce no se muestra nada.

@@ -166,6 +166,10 @@ export type RankPlayerDetail = RankPlayer & { rivals: number };
 export type RankRival = { guid: number; name: string; className: string | null; times: number };
 export type RankRivalsPage = { page: number; pages: number; total: number; rivals: RankRival[] };
 
+/** Muertes totales (BG y mundo abierto): mismos datos de jugador que el ranking de duelos, con muertes dadas y recibidas. */
+export type KillPlayer = Omit<RankPlayer, 'won' | 'lost'> & { kills: number; deaths: number };
+export type KillPlayerDetail = KillPlayer & { rivals: number };
+
 /** Arenas: tablas oficiales de AzerothCore. Raza y clase llegan como id (se traducen con lib/wow). */
 export type ArenaType = 2 | 3 | 5;
 export type ArenaRecord = { games: number; wins: number };
@@ -240,6 +244,13 @@ export const endpoints = {
   /** side 'won': a quién ha derrotado más veces. side 'lost': quién lo ha derrotado más veces. */
   rankingRivals: (guid: number, side: 'won' | 'lost', page: number) =>
     api<RankRivalsPage>(`/api/rankings/player/${guid}/rivals?side=${side}&page=${page}`),
+
+  kills: (top: 10 | 50) => api<{ players: KillPlayer[] }>(`/api/kills?top=${top}`).then((r) => r.players || []),
+  killSearch: (q: string) => api<{ players: KillPlayer[] }>(`/api/kills/search?q=${encodeURIComponent(q)}`).then((r) => r.players || []),
+  killPlayer: (guid: number) => api<{ player: KillPlayerDetail }>(`/api/kills/player/${guid}`).then((r) => r.player),
+  /** side 'kills': a quién ha matado más veces. side 'deaths': quién lo ha matado más veces. */
+  killRivals: (guid: number, side: 'kills' | 'deaths', page: number) =>
+    api<RankRivalsPage>(`/api/kills/player/${guid}/rivals?side=${side}&page=${page}`),
 
   arena: (type: ArenaType, top: 10 | 30) => api<{ teams: ArenaTeam[] }>(`/api/arena?type=${type}&top=${top}`).then((r) => r.teams || []),
   /** Busca en todas las modalidades, por nombre de equipo o de integrante. Incluye equipos sin partidos. */

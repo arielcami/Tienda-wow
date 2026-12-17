@@ -19,6 +19,7 @@ import servicesRoutes from './routes/servicesRoutes.js';
 import accountRoutes from './routes/accountRoutes.js';
 import rankingRoutes from './routes/rankingRoutes.js';
 import arenaRoutes from './routes/arenaRoutes.js';
+import killRoutes from './routes/killRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -117,6 +118,7 @@ app.use('/api/services', requireAuth, servicesRoutes);
 app.use('/api/account', requireAuth, accountRoutes);
 app.use('/api/rankings', requireAuth, rankingRoutes);
 app.use('/api/arena', requireAuth, arenaRoutes);
+app.use('/api/kills', requireAuth, killRoutes);
 
 // Servir archivos estáticos
 app.use('/icons', express.static(path.join(__dirname, 'public/icon_images')));
