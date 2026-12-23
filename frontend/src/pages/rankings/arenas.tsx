@@ -5,19 +5,20 @@ import { useAsync, useDebounced, useQueryParam } from '../../lib/hooks';
 import { colorClase, n, nombreClase, nombreRaza, retratoRaza } from '../../lib/wow';
 import { Aviso, Sheet, Vacio } from '../../ui/ui';
 import { PODIO, pct } from './comun';
+import { Controles, useEstadoRanking, type AbrirJugador } from './piezas';
 
 // Vista Arenas de PVP Rankings: misma línea que Duelos (podio, tabla y panel lateral),
 // con pestañas por modalidad, buscador de equipos y "Tus equipos" para la cuenta con sesión.
 
 const MODOS: ArenaType[] = [2, 3, 5];
-const modo = (t: number) => `${t}v${t}`;
+export const modo = (t: number) => `${t}v${t}`;
 const perdidos = (r: { games: number; wins: number }) => Math.max(0, r.games - r.wins);
 
 // En la página el MMR se llama "Rating real" (la sigla no se entiende); el tooltip explica qué es.
-const AYUDA_RATING_REAL = 'Valor oculto que usa el juego para buscarte rivales de tu nivel. Tu rating visible tiende a acercarse a él.';
+export const AYUDA_RATING_REAL = 'Valor oculto que usa el juego para buscarte rivales de tu nivel. Tu rating visible tiende a acercarse a él.';
 
 /** Estandarte del equipo con los colores que eligió en el juego (fondo, borde y emblema). */
-function Estandarte({ team, className = '' }: { team: ArenaTeam; className?: string }) {
+export function Estandarte({ team, className = '' }: { team: ArenaTeam; className?: string }) {
   const estilo = { '--e-fondo': team.colors.background, '--e-borde': team.colors.border, color: team.colors.emblem } as CSSProperties;
   return (
     <span className={'estandarte ' + className} style={estilo} aria-hidden="true">
@@ -41,7 +42,7 @@ function Integrantes({ team }: { team: ArenaTeam }) {
   );
 }
 
-export function Arenas({ pestanas }: { pestanas: ReactNode }) {
+export function Arenas({ pestanas, onOpen }: { pestanas: ReactNode; onOpen: AbrirJugador }) {
   const [modoTexto, setModo] = useQueryParam('modo', '2');
   const tipo = (MODOS.includes(Number(modoTexto) as ArenaType) ? Number(modoTexto) : 2) as ArenaType;
   const [top, setTop] = useState<10 | 30>(10);
@@ -49,8 +50,10 @@ export function Arenas({ pestanas }: { pestanas: ReactNode }) {
   const q = useDebounced(texto.trim(), 300);
   const buscando = q.length >= 2;
   const [abierto, setAbierto] = useState<ArenaTeam | null>(null);
+  // De los filtros, Arenas usa solo la facción (un equipo mezcla clases y razas)
+  const estado = useEstadoRanking();
 
-  const ranking = useAsync(() => endpoints.arena(tipo, top), [tipo, top]);
+  const ranking = useAsync(() => endpoints.arena(tipo, top, estado.faction), [tipo, top, estado.faction]);
   const busqueda = useAsync(() => (buscando ? endpoints.arenaSearch(q) : Promise.resolve([] as ArenaTeam[])), [q]);
   const mios = useAsync(() => endpoints.arenaMine(), []);
 
@@ -111,6 +114,7 @@ export function Arenas({ pestanas }: { pestanas: ReactNode }) {
           ))}
         </div>
       )}
+      {!buscando && <Controles estado={estado} soloFaccion />}
 
       {lista.error ? (
         <Aviso kind="error">
@@ -125,7 +129,7 @@ export function Arenas({ pestanas }: { pestanas: ReactNode }) {
       ) : equipos.length === 0 ? (
         buscando
           ? <Vacio icon={<LuSearch />} title={`Ningún equipo ni jugador coincide con «${q}»`} />
-          : <Vacio icon={<LuSwords />} title={`Todavía no hay partidos de ${modo(tipo)} esta temporada`} />
+          : <Vacio icon={<LuSwords />} title={estado.faction ? `Ningún equipo de la ${estado.faction === 'horda' ? 'Horda' : 'Alianza'} ha jugado ${modo(tipo)} esta temporada` : `Todavía no hay partidos de ${modo(tipo)} esta temporada`} />
       ) : (
         <>
           {buscando && (
@@ -174,7 +178,7 @@ export function Arenas({ pestanas }: { pestanas: ReactNode }) {
         </>
       )}
 
-      <Detalle equipo={abierto} onClose={() => setAbierto(null)} />
+      <Detalle equipo={abierto} onClose={() => setAbierto(null)} onOpen={(p) => { setAbierto(null); onOpen(p); }} />
     </>
   );
 }
@@ -227,7 +231,7 @@ function Tabla({ equipos, conModo, onOpen }: { equipos: ArenaTeam[]; conModo: bo
 
 /* ------------------------------ Ficha del equipo ------------------------------ */
 
-function Detalle({ equipo, onClose }: { equipo: ArenaTeam | null; onClose: () => void }) {
+function Detalle({ equipo, onClose, onOpen }: { equipo: ArenaTeam | null; onClose: () => void; onOpen: AbrirJugador }) {
   if (!equipo) return <Sheet open={false} onClose={onClose} header={null} label="">{null}</Sheet>;
   return (
     <Sheet
@@ -248,13 +252,13 @@ function Detalle({ equipo, onClose }: { equipo: ArenaTeam | null; onClose: () =>
         </div>
       }
     >
-      <Ficha key={equipo.id} inicial={equipo} />
+      <Ficha key={equipo.id} inicial={equipo} onOpen={onOpen} />
     </Sheet>
   );
 }
 
 /** Se muestran los datos que ya tenemos y se refrescan con la ficha completa del servidor. */
-function Ficha({ inicial }: { inicial: ArenaTeam }) {
+function Ficha({ inicial, onOpen }: { inicial: ArenaTeam; onOpen: AbrirJugador }) {
   const datos = useAsync(() => endpoints.arenaTeam(inicial.id), [inicial.id]);
   const t = datos.data ?? inicial;
 
@@ -279,7 +283,10 @@ function Ficha({ inicial }: { inicial: ArenaTeam }) {
               <RetratoMiembro m={m} className="ranking-retrato" />
               <div className="arena-miembro-datos">
                 <span className="arena-miembro-nombre" style={{ color: colorClase(m.class) }}>
-                  {m.name}
+                  {/* Abre la ficha del jugador (duelos, muertes y arenas) */}
+                  <button type="button" className="rival-nombre" onClick={() => onOpen({ guid: m.guid, name: m.name, level: m.level, gender: m.gender, classId: m.class, raceId: m.race })}>
+                    {m.name}
+                  </button>
                   {m.captain && <LuCrown className="arena-capitan" aria-label="Capitán" />}
                 </span>
                 <span className="texto-meta ranking-sub">Nivel {m.level} · {nombreRaza(m.race, m.gender)} · {nombreClase(m.class, m.gender)}</span>

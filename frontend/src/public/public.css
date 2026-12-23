@@ -31,6 +31,7 @@
 }
 .acceso-panel .intro { display: grid; gap: var(--s-2); justify-items: center; text-align: center; }
 .acceso-form { display: grid; gap: var(--s-4); }
+.cuenta-elegida { color: var(--texto); overflow-wrap: anywhere; }
 .acceso-alterno { text-align: center; color: var(--texto-2); font-size: var(--t-14); }
 
 @media (max-width: 30rem) {

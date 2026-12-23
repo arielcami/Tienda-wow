@@ -20,6 +20,9 @@ import accountRoutes from './routes/accountRoutes.js';
 import rankingRoutes from './routes/rankingRoutes.js';
 import arenaRoutes from './routes/arenaRoutes.js';
 import killRoutes from './routes/killRoutes.js';
+import pvpRoutes from './routes/pvpRoutes.js';
+import passwordRequestRoutes from './routes/passwordRequestRoutes.js';
+import { iniciarTemporadas } from './services/temporadas.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -69,6 +72,17 @@ app.use(session({
 // Sesiones anuladas: si la contraseña de la cuenta cambió después de iniciar esta sesión, deja de valer
 app.use(sessionGuard);
 
+// Quien entró con la clave temporal que le puso un GM solo puede cambiarla (o cerrar sesión)
+app.use((req, res, next) => {
+    if (!req.session.user || !req.session.user.mustChangePassword) return next();
+    const ruta = req.path.toLowerCase();
+    if (ruta.startsWith('/auth/') || ruta === '/cambiar-clave' || ruta === '/api/account/change-password') return next();
+    if (ruta.startsWith('/api/')) {
+        return res.status(403).json({ success: false, error: 'Primero cambia tu contraseña temporal.' });
+    }
+    res.redirect('/cambiar-clave');
+});
+
 // Middleware para verificar autenticación
 const requireAuth = (req, res, next) => {
     if (req.session.user) {
@@ -113,12 +127,14 @@ app.get('/api/admin/check', requireAuth, (req, res) => {
 app.use('/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/purchase', purchaseRoutes);
+app.use('/api/admin/password-requests', requireAdmin, passwordRequestRoutes);
 app.use('/api/admin', requireAdmin, adminRoutes);
 app.use('/api/services', requireAuth, servicesRoutes);
 app.use('/api/account', requireAuth, accountRoutes);
 app.use('/api/rankings', requireAuth, rankingRoutes);
 app.use('/api/arena', requireAuth, arenaRoutes);
 app.use('/api/kills', requireAuth, killRoutes);
+app.use('/api/pvp', requireAuth, pvpRoutes);
 
 // Servir archivos estáticos
 app.use('/icons', express.static(path.join(__dirname, 'public/icon_images')));
@@ -154,6 +170,25 @@ app.get('/admin', requireAuth, (req, res) => {
     res.sendFile(path.join(__dirname, 'views/admin.html'));
 });
 
+// Solicitudes de contraseña (protegida): mismas reglas que el panel admin
+app.get('/admin/solicitudes', requireAuth, (req, res) => {
+    if (!esAdmin(req.session.user)) {
+        return res.redirect('/tienda');
+    }
+    res.sendFile(path.join(__dirname, 'views/solicitudes.html'));
+});
+
+// Cambio obligatorio de la clave temporal; sin nada que cambiar, lleva a la tienda
+app.get('/cambiar-clave', requireAuth, (req, res) => {
+    if (!req.session.user.mustChangePassword) {
+        return res.redirect('/tienda');
+    }
+    res.sendFile(path.join(__dirname, 'views/cambiar-clave.html'));
+});
+
+// Temporadas mensuales de PVP Rankings: cierra la del mes anterior y abre la nueva (revisa cada hora)
+iniciarTemporadas();
+
 app.listen(PORT, '0.0.0.0', () => {
     console.log('Servidor de tienda WoW ejecutándose en http://localhost:' + PORT);
     console.log('Rutas disponibles:');
@@ -163,5 +198,6 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log('  • Servicios: http://localhost:' + PORT + '/servicios (requiere login)');
     console.log('  • PVP Rankings: http://localhost:' + PORT + '/rankings (requiere login)');
     console.log('  • Admin: http://localhost:' + PORT + '/admin (solo ID 1)');
+    console.log('  • Solicitudes: http://localhost:' + PORT + '/admin/solicitudes (solo ID 1)');
     console.log('  • Tooltips: http://localhost:' + PORT + '/tooltips/ (imágenes estáticas)');
 });

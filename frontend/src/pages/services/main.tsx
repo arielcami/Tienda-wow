@@ -7,7 +7,7 @@ import { endpoints, mensajeDe, type Service, type ServiceCharacter } from '../..
 import { useAsync, useQueryParam } from '../../lib/hooks';
 import { colorClase, n, nombreClase, nombreRaza, oro } from '../../lib/wow';
 import { AppPage, mount, useSession } from '../../shell/shell';
-import { Aviso, Giro, Sheet, Tokens, Vacio, useToast } from '../../ui/ui';
+import { Aviso, Giro, RetratoPersonaje, Sheet, Tokens, Vacio, useToast } from '../../ui/ui';
 import './services.css';
 
 // Cada tipo de servicio lleva un color de calidad del juego para reconocerlo de un vistazo.
@@ -286,6 +286,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
               return (
                 <button key={c.guid} type="button" role="radio" aria-checked={pj?.guid === c.guid} className="opcion" disabled={!!motivo} onClick={() => setPj(c)}>
                   <span className="opcion-marca" aria-hidden="true" />
+                  <RetratoPersonaje raza={c.race} genero={c.gender} />
                   <span className="opcion-texto">
                     <strong style={{ color: colorClase(c.class) }}>{c.name}</strong>
                     <span>{motivo ?? `${nombreRaza(c.race, c.gender)} ${nombreClase(c.class, c.gender).toLowerCase()}, nivel ${c.level}`}</span>

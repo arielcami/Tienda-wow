@@ -1,6 +1,6 @@
 -- AUTH
 USE one_wow_authentication;
-
+/*
 DROP TABLE IF EXISTS aa_tienda_login;
 
 CREATE TABLE
@@ -10,7 +10,7 @@ CREATE TABLE
         `password` VARCHAR(100) NOT NULL,
         `try` TINYINT NOT NULL DEFAULT 0
     );
-
+*/
 -- CHARACTERS
 USE one_wow_characters;
 

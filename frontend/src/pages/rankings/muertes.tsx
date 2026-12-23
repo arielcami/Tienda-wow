@@ -1,43 +1,29 @@
 import { useState, type ReactNode } from 'react';
-import { LuChevronLeft, LuChevronRight, LuSearch, LuSkull } from 'react-icons/lu';
+import { LuSearch, LuSkull } from 'react-icons/lu';
 import { endpoints, type KillPlayer } from '../../lib/api';
 import { useAsync, useDebounced } from '../../lib/hooks';
 import { colorClaseNombre, n, retratoRazaNombre } from '../../lib/wow';
-import { Aviso, Sheet, Vacio } from '../../ui/ui';
-import { PODIO } from './comun';
+import { Aviso, Vacio } from '../../ui/ui';
+import { Actividad } from './actividad';
+import { PODIO, am } from './comun';
+import { Controles, EtiquetaAM, Retrato, textoVacio, useEstadoRanking, type AbrirJugador } from './piezas';
 
 // Vista "Muertes totales" de PVP Rankings: misma línea que Duelos (podio, tabla y panel lateral).
 // Cuentan las muertes en BG y mundo abierto entre jugadores de nivel 79-80; las arenas no.
 // El punto es para quien da el golpe final.
 
-/** Asesinatos por cada muerte recibida (A/M), con dos decimales. Sin muertes recibidas, vale lo mismo que los asesinatos. */
-function am(kills: number, deaths: number) {
-  if (kills + deaths === 0) return '—';
-  return (deaths > 0 ? kills / deaths : kills).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-// El color guía la lectura: asesinatos en verde, muertes en rojo, y en "A/M" la A verde y la M roja.
-const AYUDA_AM = 'Asesinatos por cada muerte';
-function EtiquetaAM() {
-  return <abbr title={AYUDA_AM}><span className="gana">A</span>/<span className="pierde">M</span></abbr>;
-}
-
-/** Retrato de la raza (con su género). Si la raza no se reconoce no se muestra nada.
- *  alt vacío: la raza ya aparece escrita al lado. */
-function Retrato({ p, className }: { p: KillPlayer; className: string }) {
-  const src = retratoRazaNombre(p.raceName, p.gender);
-  return src ? <img className={className} src={src} alt="" width={95} height={95} decoding="async" /> : null;
-}
-
-export function Muertes({ pestanas }: { pestanas: ReactNode }) {
+export function Muertes({ pestanas, onOpen }: { pestanas: ReactNode; onOpen: AbrirJugador }) {
   const [top, setTop] = useState<10 | 50>(10);
   const [texto, setTexto] = useState('');
   const q = useDebounced(texto.trim(), 300);
   const buscando = q.length >= 2;
-  const [abierto, setAbierto] = useState<KillPlayer | null>(null);
+  const estado = useEstadoRanking();
 
-  const ranking = useAsync(() => endpoints.kills(top), [top]);
-  const busqueda = useAsync(() => (buscando ? endpoints.killSearch(q) : Promise.resolve([] as KillPlayer[])), [q]);
+  const ranking = useAsync(() => (estado.listo ? endpoints.kills(top, estado.consulta) : Promise.resolve([] as KillPlayer[])), [top, estado.clave]);
+  const busqueda = useAsync(
+    () => (buscando && estado.listo ? endpoints.killSearch(q, estado.consulta) : Promise.resolve([] as KillPlayer[])),
+    [q, estado.clave],
+  );
 
   const lista = buscando ? busqueda : ranking;
   const jugadores = lista.data ?? [];
@@ -49,7 +35,7 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
       <div className="encabezado">
         <div>
           <h1 className="titulo-pagina">PVP Rankings</h1>
-          <p className="texto-guia">Los jugadores que más han matado en campos de batalla y mundo abierto, entre niveles 79 y 80. Elige un jugador para ver a quién ha matado y quién lo ha matado.</p>
+          <p className="texto-guia">Los jugadores que más han matado en campos de batalla y mundo abierto, entre niveles 79 y 80. Elige un jugador para ver su ficha, a quién ha matado y quién lo ha matado.</p>
         </div>
         <div className="entrada-con-icono ranking-busqueda">
           <LuSearch aria-hidden="true" />
@@ -65,8 +51,12 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
         </div>
       </div>
       {pestanas}
+      <Actividad onOpen={onOpen} />
+      <Controles estado={estado} que="las muertes válidas" />
 
-      {lista.error ? (
+      {!estado.listo ? (
+        <Vacio icon={<LuSkull />} title="Todavía no hay temporadas cerradas">La primera se guarda al terminar el mes en curso.</Vacio>
+      ) : lista.error ? (
         <Aviso kind="error">
           No pudimos cargar el ranking. {lista.error.message}{' '}
           <button type="button" className="btn btn-secundario btn-chico" onClick={lista.reload}>Reintentar</button>
@@ -77,9 +67,7 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
           {Array.from({ length: 5 }, (_, i) => <div key={i} className="esqueleto" style={{ height: 44 }} />)}
         </div>
       ) : jugadores.length === 0 ? (
-        buscando
-          ? <Vacio icon={<LuSearch />} title={`Ningún jugador coincide con «${q}»`} />
-          : <Vacio icon={<LuSkull />} title="Todavía no hay muertes válidas registradas" />
+        <Vacio icon={buscando ? <LuSearch /> : <LuSkull />} title={textoVacio(estado, buscando, q, 'jugador', 'Todavía no hay muertes válidas registradas')} />
       ) : (
         <>
           {buscando && <p className="texto-meta resultados" aria-live="polite">{jugadores.length === 1 ? '1 jugador encontrado' : `${n(jugadores.length)} jugadores encontrados`}</p>}
@@ -91,7 +79,7 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
                 const retrato = retratoRazaNombre(p.raceName, p.gender);
                 return (
                   <li key={p.guid}>
-                    <button type="button" className="podio-carta" style={{ ['--tono' as string]: m.tono }} onClick={() => setAbierto(p)}>
+                    <button type="button" className="podio-carta" style={{ ['--tono' as string]: m.tono }} onClick={() => onOpen(p)}>
                       {/* Con retrato, la corona o medalla pasa a ser una insignia en la esquina */}
                       <span className={'podio-icono' + (retrato ? ' con-retrato' : '')} aria-hidden="true">
                         {retrato && <img src={retrato} alt="" width={95} height={95} decoding="async" />}
@@ -111,7 +99,7 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
             </ol>
           )}
 
-          {tabla.length > 0 && <Tabla jugadores={tabla} onOpen={setAbierto} />}
+          {tabla.length > 0 && <Tabla jugadores={tabla} onOpen={onOpen} />}
 
           {!buscando && (
             <div className="ranking-pie">
@@ -123,7 +111,6 @@ export function Muertes({ pestanas }: { pestanas: ReactNode }) {
         </>
       )}
 
-      <Detalle jugador={abierto} onClose={() => setAbierto(null)} />
     </>
   );
 }
@@ -166,104 +153,5 @@ function Tabla({ jugadores, onOpen }: { jugadores: KillPlayer[]; onOpen: (p: Kil
         </tbody>
       </table>
     </div>
-  );
-}
-
-/* ------------------------------ Detalle del jugador ------------------------------ */
-
-function Detalle({ jugador, onClose }: { jugador: KillPlayer | null; onClose: () => void }) {
-  if (!jugador) return <Sheet open={false} onClose={onClose} header={null} label="">{null}</Sheet>;
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      label={`Muertes de ${jugador.name}`}
-      header={
-        <div className="detalle-jugador">
-          <Retrato p={jugador} className="detalle-retrato" />
-          <div className="detalle-textos">
-            <h2 className="titulo-seccion" style={{ color: colorClaseNombre(jugador.className) }}>{jugador.name}</h2>
-            <p className="texto-meta">Puesto <strong className="puesto num">#{jugador.position}</strong> · Nivel {jugador.level} · {jugador.raceName} · {jugador.className}</p>
-          </div>
-        </div>
-      }
-    >
-      <Resumen key={jugador.guid} guid={jugador.guid} />
-    </Sheet>
-  );
-}
-
-function Resumen({ guid }: { guid: number }) {
-  const datos = useAsync(() => endpoints.killPlayer(guid), [guid]);
-  const p = datos.data;
-
-  if (datos.error) {
-    return (
-      <Aviso kind="error">
-        {datos.error.message}{' '}
-        <button type="button" className="btn btn-secundario btn-chico" onClick={datos.reload}>Reintentar</button>
-      </Aviso>
-    );
-  }
-
-  return (
-    <div className="detalle-cuerpo">
-      <dl className="cifras">
-        <div><dt><span className="gana">Asesinatos</span></dt><dd className="num gana">{p ? n(p.kills) : '…'}</dd></div>
-        <div><dt><span className="pierde">Muertes</span></dt><dd className="num pierde">{p ? n(p.deaths) : '…'}</dd></div>
-        <div><dt><EtiquetaAM /></dt><dd className="num">{p ? am(p.kills, p.deaths) : '…'}</dd></div>
-        <div><dt title="Jugadores distintos a los que ha matado o que lo han matado">Rivales</dt><dd className="num">{p ? n(p.rivals) : '…'}</dd></div>
-      </dl>
-      <Rivales guid={guid} side="kills" titulo="A quién ha matado más veces" vacio="Todavía no ha matado a nadie en una muerte válida." />
-      <Rivales guid={guid} side="deaths" titulo="Quién lo ha matado más veces" vacio="Nadie lo ha matado en una muerte válida." />
-    </div>
-  );
-}
-
-function Rivales({ guid, side, titulo, vacio }: { guid: number; side: 'kills' | 'deaths'; titulo: string; vacio: string }) {
-  const [pagina, setPagina] = useState(1);
-  const datos = useAsync(() => endpoints.killRivals(guid, side, pagina), [guid, side, pagina]);
-  const d = datos.data;
-
-  return (
-    <section className="rivales" aria-label={titulo}>
-      <h3 className="rivales-titulo">{titulo}</h3>
-      {datos.error ? (
-        <Aviso kind="error">
-          {datos.error.message}{' '}
-          <button type="button" className="btn btn-secundario btn-chico" onClick={datos.reload}>Reintentar</button>
-        </Aviso>
-      ) : !d ? (
-        <div aria-hidden="true" style={{ display: 'grid', gap: 6 }}>
-          {[0, 1, 2].map((i) => <div key={i} className="esqueleto" style={{ height: 30 }} />)}
-        </div>
-      ) : d.total === 0 ? (
-        <p className="texto-meta">{vacio}</p>
-      ) : (
-        <>
-          <ol className="rivales-lista" start={(d.page - 1) * 10 + 1} aria-busy={datos.loading}>
-            {d.rivals.map((r) => (
-              <li key={r.guid}>
-                <span style={{ color: colorClaseNombre(r.className) }}>{r.name}</span>
-                <span className={'num ' + (side === 'kills' ? 'gana' : 'pierde')}>
-                  {r.times === 1 ? '1 vez' : `${n(r.times)} veces`}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {d.pages > 1 && (
-            <div className="paginas">
-              <button type="button" className="btn btn-fantasma btn-chico" disabled={d.page <= 1 || datos.loading} onClick={() => setPagina(d.page - 1)}>
-                <LuChevronLeft aria-hidden="true" /> Anterior
-              </button>
-              <span className="texto-meta num">Página {d.page} de {d.pages}</span>
-              <button type="button" className="btn btn-fantasma btn-chico" disabled={d.page >= d.pages || datos.loading} onClick={() => setPagina(d.page + 1)}>
-                Siguiente <LuChevronRight aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </section>
   );
 }

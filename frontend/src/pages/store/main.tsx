@@ -4,7 +4,7 @@ import { endpoints, mensajeDe, type Item, type ServiceCharacter } from '../../li
 import { useAsync, useDebounced, useMedia, useQueryParam } from '../../lib/hooks';
 import { colorClase, estrellas, n, nombreClase, nombreRaza } from '../../lib/wow';
 import { AppPage, mount, useSession } from '../../shell/shell';
-import { Aviso, Giro, Pasos, Ranura, Sheet, Tokens, Vacio, Valoracion, useToast } from '../../ui/ui';
+import { Aviso, Giro, Pasos, Ranura, RetratoPersonaje, Sheet, Tokens, Vacio, Valoracion, useToast } from '../../ui/ui';
 import { Marco } from '../../ui/ambiente';
 import './store.css';
 
@@ -343,6 +343,7 @@ function Detalle({ item, onClose, onBought }: { item: Item | null; onClose: () =
                   {personajes.data.map((c) => (
                     <button key={c.guid} type="button" role="radio" aria-checked={pj?.guid === c.guid} className="opcion" onClick={() => setPj(c)}>
                       <span className="opcion-marca" aria-hidden="true" />
+                      <RetratoPersonaje raza={c.race} genero={c.gender} />
                       <span className="opcion-texto">
                         <strong style={{ color: colorClase(c.class) }}>{c.name}</strong>
                         <span>{nombreRaza(c.race, c.gender)} {nombreClase(c.class, c.gender).toLowerCase()}, nivel {c.level}</span>

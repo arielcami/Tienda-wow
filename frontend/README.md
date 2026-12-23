@@ -6,10 +6,14 @@ React 19 + TypeScript, compilado con esbuild. No toca el backend: compila págin
 |------------------|---------------------------------|
 | `/`              | `public/index.html`             |
 | `/auth/login`    | `public/auth/login/index.html`  |
+| `/auth/clave`    | `public/auth/clave/index.html`  |
+| `/auth/recuperar` | `public/auth/recuperar/index.html` |
 | `/auth/register` | `views/registro.html`           |
 | `/tienda`        | `views/tienda.html`             |
 | `/servicios`     | `views/services.html`           |
 | `/admin`         | `views/admin.html`              |
+| `/admin/solicitudes` | `views/solicitudes.html`    |
+| `/cambiar-clave` | `views/cambiar-clave.html`      |
 
 Los scripts, estilos y fuentes van en `public/assets/`.
 

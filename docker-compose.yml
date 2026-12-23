@@ -5,7 +5,7 @@ services:
     build: .
     container_name: wow-store-web
     ports:
-      - "3000:3000"
+      - "${WEB_BIND:-0.0.0.0}:3000:3000"
     environment:
       - PORT=3000
       - DB_AUTH_HOST=host.docker.internal
@@ -22,6 +22,7 @@ services:
       - DB_WORLD_DATABASE=${DB_WORLD_DATABASE:-one_wow_world}
       - SESSION_SECRET=${SESSION_SECRET:-}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - TRUST_PROXY=${TRUST_PROXY:-}
       - SOAP_HOST=host.docker.internal
       - SOAP_PORT=${SOAP_PORT:-7878}
       - SOAP_USER=${SOAP_USER:-}

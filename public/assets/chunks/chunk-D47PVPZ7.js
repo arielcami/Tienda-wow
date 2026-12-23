@@ -1,0 +1,1 @@
+var e="wowone.cuenta";function r(){try{return sessionStorage.getItem(e)??""}catch{return""}}function n(t){try{sessionStorage.setItem(e,t)}catch{}}var o=t=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t.trim());export{r as a,n as b,o as c};

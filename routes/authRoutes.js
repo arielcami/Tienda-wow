@@ -5,8 +5,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { calculateVerifier } from '../util/srp6Util.js';
 import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
-import { registrationBlocked, noteRegistration } from '../util/registerLimiter.js';
+import { reserveRegistration, releaseRegistration } from '../util/registerLimiter.js';
+import { reserveRecovery } from '../util/recoveryLimiter.js';
+import { cleanEmail } from '../util/email.js';
+import { createRequest } from '../models/passwordRequestModel.js';
 
 // Usuario: solo letras y números (el juego y otras herramientas no siempre aceptan símbolos).
 const USERNAME_RE = /^[A-Za-z0-9]{3,16}$/;
@@ -46,27 +48,46 @@ router.post('/login', async (req, res) => {
             }
             // loginAt: permite anular esta sesión si después se cambia la contraseña
             req.session.user = { ...result.user, loginAt: Date.now() };
-            req.session.save(() => res.redirect('/tienda'));
+            req.session.save(() => res.redirect(result.user.mustChangePassword ? '/cambiar-clave' : '/tienda'));
         });
     } else {
-        res.redirect(`/auth/login?error=${encodeURIComponent(result.message)}`);
+        // El error se muestra en el paso 2 (contraseña); la cuenta ya está escrita
+        res.redirect(`/auth/clave?error=${encodeURIComponent(result.message)}`);
+    }
+});
+
+// "Olvidé mi contraseña": deja una solicitud para que un GM la atienda.
+// Responde lo mismo exista o no la cuenta.
+router.post('/forgot-password', async (req, res) => {
+    try {
+        const { username, email } = req.body || {};
+        const correo = cleanEmail(email);
+
+        if (typeof username !== 'string' || !username.trim() || username.length > 32) {
+            return res.status(400).json({ success: false, message: 'Escribe el nombre de tu cuenta.' });
+        }
+        if (!correo) {
+            return res.status(400).json({ success: false, message: 'Escribe un correo electrónico válido.' });
+        }
+        if (!reserveRecovery(req.ip)) {
+            return res.status(429).json({ success: false, message: 'Enviaste demasiadas solicitudes. Intenta de nuevo en una hora.' });
+        }
+
+        await createRequest(username.trim(), correo);
+        res.json({ success: true, message: 'Solicitud enviada' });
+    } catch (error) {
+        console.error('Error creando solicitud de contraseña:', error);
+        res.status(500).json({ success: false, message: 'No se pudo enviar la solicitud. Intenta de nuevo en unos minutos.' });
     }
 });
 
 // Procesar registro de cuenta
 router.post('/register', async (req, res) => {
     let accountId = null;
+    let cupoReservado = false;
 
     try {
-        // Límite de cuentas nuevas por IP (frena la creación masiva de cuentas)
-        if (registrationBlocked(req.ip)) {
-            return res.status(429).json({
-                success: false,
-                message: 'Se crearon demasiadas cuentas desde tu conexión. Intenta de nuevo más tarde.'
-            });
-        }
-
-        const { username, password, confirmPassword } = req.body;
+        const { username, email, password, confirmPassword } = req.body;
 
         // 1. Validaciones básicas (igual que en Java y frontend)
         if (typeof username !== 'string' || typeof password !== 'string' || typeof confirmPassword !== 'string' ||
@@ -112,22 +133,37 @@ router.post('/register', async (req, res) => {
             });
         }
 
+        // Correo: con él se comprueba al dueño si después olvida su contraseña
+        const correo = cleanEmail(email);
+        if (!correo) {
+            return res.status(400).json({
+                success: false,
+                message: 'Escribe un correo electrónico válido.'
+            });
+        }
+
+        // Límite de cuentas nuevas por IP (frena la creación masiva de cuentas).
+        // El cupo se aparta aquí y se devuelve más abajo si la cuenta no llega a crearse.
+        cupoReservado = reserveRegistration(req.ip);
+        if (!cupoReservado) {
+            return res.status(429).json({
+                success: false,
+                message: 'Se crearon demasiadas cuentas desde tu conexión. Intenta de nuevo más tarde.'
+            });
+        }
+
         const usernameLower = username.toLowerCase();
         const usernameUpper = username.toUpperCase();
         const passwordUpper = password.toUpperCase();
 
-        // 2. Verificar si usuario ya existe en AMBAS tablas
+        // 2. Verificar si usuario ya existe
         const [existingCoreAccounts] = await authPool.execute(
             'SELECT id FROM account WHERE username = ?',
             [usernameLower]
         );
 
-        const [existingTiendaAccounts] = await authPool.execute(
-            'SELECT accountId FROM aa_tienda_login WHERE accountUsername = ?',
-            [usernameLower]
-        );
-
-        if (existingCoreAccounts.length > 0 || existingTiendaAccounts.length > 0) {
+        if (existingCoreAccounts.length > 0) {
+            releaseRegistration(req.ip);
             return res.status(400).json({
                 success: false,
                 message: 'El nombre de usuario ya está en uso. Por favor, elija otro.'
@@ -140,26 +176,17 @@ router.post('/register', async (req, res) => {
         // 4. Calcular verifier SRP6 para el core
         const verifier = calculateVerifier(usernameUpper, passwordUpper, salt);
 
-        // 5. Insertar en la BD del core (acore_auth.account)
+        // 5. Insertar en la BD del core (acore_auth.account).
+        // Es la única contraseña: sirve para el juego y para la tienda.
         const [coreResult] = await authPool.execute(
             `INSERT INTO account (username, salt, verifier, session_key, email, reg_mail, expansion, last_ip, last_attempt_ip, failed_logins, locked, lock_country, online, 
-              mutetime, mutereason, muteby, locale, os, recruiter, totaltime) VALUES (?, ?, ?, NULL, '', '', 2, '127.0.0.1', '127.0.0.1', 0, 0, '00', 0, 0, '', '', 0, '', 0, 0)`,
-            [usernameLower, salt, verifier]
+              mutetime, mutereason, muteby, locale, os, recruiter, totaltime) VALUES (?, ?, ?, NULL, ?, ?, 2, '127.0.0.1', '127.0.0.1', 0, 0, '00', 0, 0, '', '', 0, '', 0, 0)`,
+            [usernameLower, salt, verifier, correo, correo]
         );
 
         accountId = coreResult.insertId;
 
-        // 6. Cifrar contraseña para la tienda con bcrypt (mismo método que AuthModel usa)
-        const tiendaPasswordHash = await bcrypt.hash(password, 10);
-
-        // 7. Insertar en la tabla de login de la tienda (aa_tienda_login)
-        // Nota: try = 1 (intentos), como en tu script original
-        await authPool.execute(
-            'INSERT INTO aa_tienda_login (accountId, accountUsername, password, try) VALUES (?, ?, ?, 1)',
-            [accountId, usernameLower, tiendaPasswordHash]
-        );
-
-        // 8. Crear entrada en la tabla de tokens (si existe en characters DB)
+        // 6. Crear entrada en la tabla de tokens (si existe en characters DB)
         try {
             await charactersPool.execute(
                 'INSERT INTO aa_tienda_tokens (accountId, tokens) VALUES (?, 0)',
@@ -170,13 +197,9 @@ router.post('/register', async (req, res) => {
             // console.log('Nota: No se pudo crear entrada de tokens:', tokenError.message);
         }
 
-        // Cuenta creada: cuenta para el límite por IP
-        noteRegistration(req.ip);
-
-        // 9. Log de éxito
+        // 7. Log de éxito
         //(`Cuenta creada: ${usernameLower} (ID: ${accountId})`);
         //console.log(`   - Core: account table (SRP6)`);
-        //console.log(`   - Tienda: aa_tienda_login (bcrypt)`);
         //console.log(`   - Tokens: aa_tienda_tokens creada`);
 
         return res.json({
@@ -188,17 +211,11 @@ router.post('/register', async (req, res) => {
     } catch (error) {
         console.error('Error en registro:', error);
 
+        if (cupoReservado) releaseRegistration(req.ip);
+
         // Rollback en caso de error
         if (accountId) {
             try {
-                // Intentar eliminar de aa_tienda_login (en auth DB)
-                try {
-                    await authPool.execute('DELETE FROM aa_tienda_login WHERE accountId = ?', [accountId]);
-                    // console.log(`Rollback: Eliminado de aa_tienda_login (ID: ${accountId})`);
-                } catch (tiendaError) {
-                    // console.log('No se pudo eliminar de aa_tienda_login:', tiendaError.message);
-                }
-
                 // Eliminar del core account
                 await authPool.execute('DELETE FROM account WHERE id = ?', [accountId]);
                 // console.log(`Rollback: Eliminado de account table (ID: ${accountId})`);
@@ -222,8 +239,6 @@ router.post('/register', async (req, res) => {
             errorMessage = 'El nombre de usuario ya existe. Por favor, elija otro.';
         } else if (error.code === 'ER_NO_REFERENCED_ROW_2') {
             errorMessage = 'Error de integridad referencial en la base de datos.';
-        } else if (error.message.includes('bcrypt')) {
-            errorMessage = 'Error al cifrar la contraseña.';
         }
 
         return res.status(500).json({

@@ -35,29 +35,46 @@ function register(key, max) {
     failures.set(key, entry);
 }
 
-export function isBlocked(username, ip) {
-    const acc = check(`acc:${String(username).toLowerCase()}`, MAX_PER_ACCOUNT);
-    if (acc.blocked) return acc;
-    return check(`ip:${ip}`, MAX_PER_IP);
+// Cada intento se cuenta ANTES de revisar la contraseña y se descuenta si era correcta.
+// Así, muchos intentos lanzados a la vez no pasan todos antes de que se anote el primer fallo.
+function reservar(key, max) {
+    const estado = check(key);
+    if (!estado.blocked) register(key, max);
+    return estado;
 }
 
-export function registerFailure(username, ip) {
-    register(`acc:${String(username).toLowerCase()}`, MAX_PER_ACCOUNT);
-    register(`ip:${ip}`, MAX_PER_IP);
+function devolver(key, max) {
+    const entry = failures.get(key);
+    if (!entry) return;
+    entry.count -= 1;
+    if (entry.count < max) entry.blockedUntil = 0;
+    if (entry.count <= 0) failures.delete(key);
 }
 
-export function registerSuccess(username) {
+export function reserveIp(ip) {
+    return reservar(`ip:${ip}`, MAX_PER_IP);
+}
+
+// username: el nombre guardado en la base de datos si la cuenta existe (no el que se escribió),
+// para que "usuario" y "usuário" cuenten como la misma cuenta.
+export function reserveAccount(username) {
+    return reservar(`acc:${String(username).toLowerCase()}`, MAX_PER_ACCOUNT);
+}
+
+export function registerSuccess(username, ip) {
+    failures.delete(`acc:${String(username).toLowerCase()}`);
+    devolver(`ip:${ip}`, MAX_PER_IP);
+}
+
+/** Quita la pausa de la cuenta (por ejemplo, cuando un GM le reinicia la contraseña). */
+export function clearAccountFailures(username) {
     failures.delete(`acc:${String(username).toLowerCase()}`);
 }
 
 // Límite para el formulario "Cambiar contraseña" (contraseña actual incorrecta),
 // por cuenta: mismo criterio que el login, 5 fallos en 15 min -> pausa de 15 min.
-export function isPasswordChangeBlocked(accountId) {
-    return check(`pwd:${Number(accountId)}`, MAX_PER_ACCOUNT);
-}
-
-export function registerPasswordChangeFailure(accountId) {
-    register(`pwd:${Number(accountId)}`, MAX_PER_ACCOUNT);
+export function reservePasswordChange(accountId) {
+    return reservar(`pwd:${Number(accountId)}`, MAX_PER_ACCOUNT);
 }
 
 export function clearPasswordChangeFailures(accountId) {

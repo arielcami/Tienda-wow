@@ -127,6 +127,8 @@
 
 /* ---------- Pestañas (Duelos | Arenas | Muertes totales) y modalidades ---------- */
 .ranking-vistas { max-width: 30rem; margin-bottom: var(--s-5); }
+/* Cada pestaña en una sola línea: el ancho se reparte según el texto ("Muertes totales" es la más larga) */
+.ranking-vistas button { flex: 1 1 auto; white-space: nowrap; }
 .arena-modos { max-width: 16rem; margin-bottom: var(--s-4); }
 
 /* ---------- Arenas ---------- */
@@ -188,4 +190,56 @@
   .ranking-tabla .corto { display: inline; }
   .ranking-tabla td, .ranking-tabla th { padding: var(--s-3) var(--s-2); }
   .ranking-busqueda { width: 100%; }
+}
+/* ---------- Periodo (temporadas) y filtros ---------- */
+.ranking-controles { display: grid; gap: var(--s-3); margin-bottom: var(--s-5); }
+.ranking-periodo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.ranking-periodo .segmentos { flex: 0 1 30rem; }
+.ranking-periodo .segmentos button { flex: 1 1 auto; white-space: nowrap; }
+.ranking-mes { width: auto; min-width: 11rem; }
+.ranking-periodo .corto { display: none; }
+.ranking-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.ranking-filtros select.entrada { width: auto; min-width: 10rem; flex: 0 1 13rem; }
+.ranking-nota { margin: 0; }
+.faccion-alianza { color: #4a8fe7; }
+.faccion-horda { color: #e2493b; }
+
+/* Nombre de un jugador que abre su ficha (rivales, actividad, integrantes de arena) */
+.rival-nombre { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 600; color: inherit; text-align: left; }
+.rival-nombre:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* ---------- Actividad reciente ---------- */
+.actividad { margin-bottom: var(--s-5); border: 1px solid var(--linea-fuerte); border-radius: var(--r-panel); background: rgb(16 11 8 / 0.88); }
+.actividad > summary {
+  display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); cursor: pointer; list-style: none;
+  font-family: var(--f-display); font-size: var(--t-16); color: var(--oro-claro);
+}
+.actividad > summary::-webkit-details-marker { display: none; }
+.actividad > summary::after { content: '▾'; margin-left: auto; color: var(--texto-3); transition: rotate var(--rapido) var(--ease); }
+.actividad:not([open]) > summary::after { rotate: -90deg; }
+.actividad > summary svg { width: 1.1rem; height: 1.1rem; color: var(--oro); }
+.actividad-lista {
+  list-style: none; margin: 0; padding: 0 var(--s-4) var(--s-3); display: grid; column-gap: var(--s-5);
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+}
+.actividad-lista li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-top: 1px solid var(--linea); font-size: var(--t-14); min-width: 0; }
+.actividad-lista li > svg { flex: none; width: 1rem; height: 1rem; }
+.actividad-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.actividad-hace { flex: none; font-size: var(--t-12); white-space: nowrap; }
+
+/* ---------- Ficha unificada ---------- */
+.perfil-secciones button { white-space: nowrap; }
+
+/* Celulares angostos: pestañas más compactas para que las tres quepan sin partirse */
+@media (max-width: 24rem) {
+  .ranking-vistas button { padding: 0 var(--s-2); font-size: 0.8125rem; }
+}
+/* Celulares: periodo con nombres cortos (Actual | Pasadas | Histórico) y filtros a lo ancho */
+@media (max-width: 36rem) {
+  .ranking-periodo .segmentos { flex-basis: 100%; }
+  .ranking-periodo .largo { display: none; }
+  .ranking-periodo .corto { display: inline; }
+  .ranking-mes { width: 100%; }
+  .ranking-filtros select.entrada { flex: 1 1 8.5rem; min-width: 0; }
+  .actividad-lista { grid-template-columns: 1fr; }
 }

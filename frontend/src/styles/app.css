@@ -385,6 +385,10 @@ dialog.lateral[open] { animation: deslizar 340ms var(--ease); }
 .opcion-marca { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1.5px solid var(--linea-fuerte); flex: none; display: grid; place-items: center; }
 .opcion[aria-checked='true'] .opcion-marca { border-color: var(--oro); }
 .opcion[aria-checked='true'] .opcion-marca::after { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--oro); box-shadow: 0 0 8px var(--oro); }
+.opcion-retrato {
+  flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; background: #060403;
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px color-mix(in srgb, var(--oro) 55%, transparent);
+}
 .opcion-texto { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .opcion-texto strong { font-weight: 600; }
 .opcion-texto span { font-size: var(--t-14); color: var(--texto-2); }

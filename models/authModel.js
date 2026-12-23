@@ -1,12 +1,13 @@
 import database from '../config/database.js';
-import bcrypt from 'bcryptjs';
-import { isBlocked, registerFailure, registerSuccess } from '../util/loginLimiter.js';
+import { isGamePasswordValid } from '../util/gamePassword.js';
+import { reserveIp, reserveAccount, registerSuccess } from '../util/loginLimiter.js';
 import { isAccountBanned, BANNED_MESSAGE } from '../util/accountGuard.js';
+import { mustChangePassword } from './passwordRequestModel.js';
 
 const { authPool, charactersPool } = database;
 
 class AuthModel {
-    // Verificar credenciales en aa_tienda_login
+    // Verificar credenciales con la contraseña del juego (tabla account de la DB auth)
     static async loginTienda(username, password, ip = 'desconocida') {
         // Mismo mensaje si el usuario no existe o la clave es incorrecta:
         // así no se puede averiguar qué cuentas existen.
@@ -16,75 +17,71 @@ class AuthModel {
             return INVALID;
         }
 
-        const block = isBlocked(username, ip);
-        if (block.blocked) {
-            return { success: false, message: `Demasiados intentos fallidos. Intenta de nuevo en ${block.retryInMin} minuto(s).` };
-        }
+        const pausa = (min) => ({ success: false, message: `Demasiados intentos fallidos. Intenta de nuevo en ${min} minuto(s).` });
 
-        // true en cuanto este intento se contó como fallido (para no contarlo dos veces)
-        let falloContado = false;
+        // El intento se cuenta desde ya; si la contraseña es correcta, se descuenta más abajo.
+        const porIp = reserveIp(ip);
+        if (porIp.blocked) return pausa(porIp.retryInMin);
 
         try {
             const [rows] = await authPool.execute(
-                'SELECT * FROM aa_tienda_login WHERE accountUsername = ?',
+                'SELECT id, username, salt, verifier FROM account WHERE username = ?',
                 [username]
             );
 
+            const porCuenta = reserveAccount(rows.length > 0 ? rows[0].username : username);
+            if (porCuenta.blocked) return pausa(porCuenta.retryInMin);
+
             if (rows.length === 0) {
-                registerFailure(username, ip);
-                falloContado = true;
                 return INVALID;
             }
 
-            const user = rows[0];
+            const account = rows[0];
 
             // Verificar contraseña
-            const passwordMatch = await bcrypt.compare(password, user.password);
-
-            if (!passwordMatch) {
-                // Primero se cuenta el fallo en el limitador: así, pase lo que pase con la base de datos,
-                // el intento siempre frena a quien prueba contraseñas.
-                registerFailure(username, ip);
-                falloContado = true;
-
-                // Contador en la BD solo como registro. LEAST evita pasarse del máximo de la columna
-                // (TINYINT, 127): antes, al llegar a 127 el UPDATE fallaba y el límite de intentos se perdía.
-                try {
-                    await authPool.execute(
-                        'UPDATE aa_tienda_login SET try = LEAST(try + 1, 100) WHERE accountUsername = ?',
-                        [username]
-                    );
-                } catch (contadorError) {
-                    console.error('Error actualizando el contador de intentos:', contadorError);
-                }
+            if (!isGamePasswordValid(account, password)) {
                 return INVALID;
             }
 
+            // Contraseña correcta: este intento no cuenta como fallo
+            registerSuccess(account.username, ip);
+
             // Cuenta suspendida en el juego: no entra a la tienda
-            if (await isAccountBanned(user.accountId)) {
+            if (await isAccountBanned(account.id)) {
                 return { success: false, message: BANNED_MESSAGE };
             }
 
-            registerSuccess(username);
+            // ¿Entró con la clave temporal que le puso el GM? Entonces solo podrá cambiarla
+            const cambioObligatorio = await mustChangePassword(account);
 
-            // Resetear intentos en login exitoso
-            await authPool.execute('UPDATE aa_tienda_login SET try = 0 WHERE accountUsername = ?', [username]);
+            // Las cuentas creadas fuera de la tienda no tienen fila de tokens: se crea en 0
+            await AuthModel.ensureTokensRow(account.id);
 
             return { 
                 success: true, 
                 user: { 
-                    accountId: user.accountId, 
-                    username: user.accountUsername 
+                    accountId: account.id, 
+                    username: account.username.toLowerCase(),
+                    mustChangePassword: cambioObligatorio
                 } 
             };
 
         } catch (error) {
             console.error('Error en login:', error);
-            // Un error también cuenta como intento: provocar errores no sirve para saltarse el límite
-            if (!falloContado) {
-                registerFailure(username, ip);
-            }
             return { success: false, message: 'Error del servidor' };
+        }
+    }
+
+    // Crear la fila de tokens (en 0) si la cuenta no la tiene. Si ya existe, no la modifica.
+    static async ensureTokensRow(accountId) {
+        try {
+            await charactersPool.execute(
+                'INSERT IGNORE INTO aa_tienda_tokens (accountId, tokens) VALUES (?, 0)',
+                [accountId]
+            );
+        } catch (error) {
+            // No impide entrar a la tienda
+            console.error('Error creando la fila de tokens:', error);
         }
     }
 

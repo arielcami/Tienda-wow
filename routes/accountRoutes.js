@@ -1,9 +1,11 @@
 import express from 'express';
 import database from '../config/database.js';
-import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { isGamePasswordValid } from '../util/gamePassword.js';
+import { clearTemporaryPasswords } from '../models/passwordRequestModel.js';
+import { cleanEmail } from '../util/email.js';
 import { calculateVerifier } from '../util/srp6Util.js';
-import { isPasswordChangeBlocked, registerPasswordChangeFailure, clearPasswordChangeFailures } from '../util/loginLimiter.js';
+import { reservePasswordChange, clearPasswordChangeFailures } from '../util/loginLimiter.js';
 import { markPasswordChanged } from '../util/accountGuard.js';
 
 // Misma regla que en el registro: 8 a 16 caracteres simples (el cliente 3.3.5a admite hasta 16)
@@ -33,6 +35,7 @@ router.get('/info', async (req, res) => {
         const [accountRows] = await authPool.execute(
             `SELECT 
                 username,
+                email,
                 joindate,
                 last_ip,
                 online,
@@ -56,6 +59,7 @@ router.get('/info', async (req, res) => {
         // Formatear fechas y tiempos
         const formattedInfo = {
             username: accountInfo.username,
+            email: accountInfo.email || '',
             joindate: accountInfo.joindate ? new Date(accountInfo.joindate).toLocaleString('es-ES') : 'No disponible',
             last_ip: accountInfo.last_ip || 'No registrada',
             online: accountInfo.online === 1 ? 'En línea' : 'Desconectado',
@@ -78,23 +82,13 @@ router.get('/info', async (req, res) => {
     }
 });
 
-// Cambiar contraseña del usuario (actualiza AMBAS tablas)
+// Cambiar contraseña del usuario (la del juego, que es la misma de la tienda)
 router.post('/change-password', async (req, res) => {
     let connection;
     
     try {
         const { currentPassword, newPassword, confirmPassword } = req.body;
         const accountId = req.session.user.accountId;
-        const username = req.session.user.username;
-
-        // Límite de intentos con la contraseña actual incorrecta (como en el login)
-        const bloqueo = isPasswordChangeBlocked(accountId);
-        if (bloqueo.blocked) {
-            return res.status(429).json({
-                success: false,
-                error: `Demasiados intentos fallidos. Intenta de nuevo en ${bloqueo.retryInMin} minuto(s).`
-            });
-        }
 
         // 1. Validaciones básicas
         if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || typeof confirmPassword !== 'string' ||
@@ -126,29 +120,46 @@ router.post('/change-password', async (req, res) => {
             });
         }
 
+        // El juego no distingue mayúsculas: "Clave123" y "CLAVE123" son la misma
+        if (newPassword.toUpperCase() === currentPassword.toUpperCase()) {
+            return res.status(400).json({
+                success: false,
+                error: 'La nueva contraseña debe ser distinta de la actual'
+            });
+        }
+
+        // Límite de intentos con la contraseña actual incorrecta (como en el login).
+        // Se cuenta antes de revisarla; si es correcta, el contador se borra al terminar.
+        const bloqueo = reservePasswordChange(accountId);
+        if (bloqueo.blocked) {
+            return res.status(429).json({
+                success: false,
+                error: `Demasiados intentos fallidos. Intenta de nuevo en ${bloqueo.retryInMin} minuto(s).`
+            });
+        }
+
         // 2. Obtener conexión para transacción
         connection = await authPool.getConnection();
         await connection.beginTransaction();
 
-        // 3. Verificar contraseña actual en aa_tienda_login (bcrypt)
-        const [tiendaRows] = await connection.execute(
-            'SELECT password FROM aa_tienda_login WHERE accountId = ?',
+        // 3. Verificar contraseña actual en account (SRP6)
+        const [accountRows] = await connection.execute(
+            'SELECT username, salt, verifier FROM account WHERE id = ? FOR UPDATE',
             [accountId]
         );
 
-        if (tiendaRows.length === 0) {
+        if (accountRows.length === 0) {
             await connection.rollback();
             return res.status(404).json({
                 success: false,
-                error: 'Cuenta de tienda no encontrada'
+                error: 'Cuenta no encontrada'
             });
         }
 
-        const currentHashedPassword = tiendaRows[0].password;
-        const isCurrentPasswordValid = await bcrypt.compare(currentPassword, currentHashedPassword);
+        const account = accountRows[0];
+        const isCurrentPasswordValid = isGamePasswordValid(account, currentPassword);
 
         if (!isCurrentPasswordValid) {
-            registerPasswordChangeFailure(accountId);
             await connection.rollback();
             return res.status(400).json({
                 success: false,
@@ -156,20 +167,12 @@ router.post('/change-password', async (req, res) => {
             });
         }
 
-        // 4. Actualizar aa_tienda_login con nueva contraseña (bcrypt)
-        const newHashedPassword = await bcrypt.hash(newPassword, 10);
-        
-        await connection.execute(
-            'UPDATE aa_tienda_login SET password = ?, try = 0 WHERE accountId = ?',
-            [newHashedPassword, accountId]
-        );
-
-        // 5. Actualizar account (SRP6) - para el juego
+        // 4. Actualizar account (SRP6)
         // Generar nuevo salt
         const newSalt = crypto.randomBytes(32);
         
         // Calcular nuevo verifier (SRP6)
-        const usernameUpper = username.toUpperCase();
+        const usernameUpper = account.username.toUpperCase();
         const passwordUpper = newPassword.toUpperCase();
         const newVerifier = calculateVerifier(usernameUpper, passwordUpper, newSalt);
 
@@ -179,7 +182,7 @@ router.post('/change-password', async (req, res) => {
             [newSalt, newVerifier, accountId]
         );
 
-        // 6. Confirmar transacción
+        // 5. Confirmar transacción
         await connection.commit();
 
         // Las demás sesiones de esta cuenta dejan de valer (por si alguien tenía una robada).
@@ -188,8 +191,12 @@ router.post('/change-password', async (req, res) => {
         markPasswordChanged(accountId);
         req.session.user.loginAt = Date.now() + 1;
 
-        // 7. Registrar el cambio (opcional)
-        // console.log(`Contraseña cambiada para cuenta ID: ${accountId}, Usuario: ${username}`);
+        // Si era una clave temporal puesta por un GM: se borra y se levanta el cambio obligatorio
+        await clearTemporaryPasswords(accountId);
+        req.session.user.mustChangePassword = false;
+
+        // 6. Registrar el cambio (opcional)
+        // console.log(`Contraseña cambiada para cuenta ID: ${accountId}, Usuario: ${account.username}`);
 
         res.json({
             success: true,
@@ -207,8 +214,6 @@ router.post('/change-password', async (req, res) => {
         let errorMessage = 'Error interno del servidor';
         if (error.code === 'ER_DUP_ENTRY') {
             errorMessage = 'Error de duplicación en base de datos';
-        } else if (error.message.includes('bcrypt')) {
-            errorMessage = 'Error al cifrar la contraseña';
         }
 
         res.status(500).json({
@@ -220,6 +225,47 @@ router.post('/change-password', async (req, res) => {
         if (connection) {
             connection.release();
         }
+    }
+});
+
+// Guardar el correo de la cuenta. Pide la contraseña: con este correo se comprueba al dueño
+// cuando alguien solicita recuperar la cuenta.
+router.post('/email', async (req, res) => {
+    try {
+        const { currentPassword, email } = req.body || {};
+        const accountId = req.session.user.accountId;
+        const correo = cleanEmail(email);
+
+        if (!correo) {
+            return res.status(400).json({ success: false, error: 'Escribe un correo electrónico válido.' });
+        }
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+            return res.status(400).json({ success: false, error: 'Escribe tu contraseña actual.' });
+        }
+
+        // Mismo límite que el cambio de contraseña: 5 fallos en 15 minutos
+        const bloqueo = reservePasswordChange(accountId);
+        if (bloqueo.blocked) {
+            return res.status(429).json({
+                success: false,
+                error: `Demasiados intentos fallidos. Intenta de nuevo en ${bloqueo.retryInMin} minuto(s).`
+            });
+        }
+
+        const [rows] = await authPool.execute('SELECT username, salt, verifier FROM account WHERE id = ?', [accountId]);
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Cuenta no encontrada' });
+        }
+        if (!isGamePasswordValid(rows[0], currentPassword)) {
+            return res.status(400).json({ success: false, error: 'La contraseña actual es incorrecta' });
+        }
+        clearPasswordChangeFailures(accountId);
+
+        await authPool.execute('UPDATE account SET email = ? WHERE id = ?', [correo, accountId]);
+        res.json({ success: true, email: correo, message: 'Correo guardado' });
+    } catch (error) {
+        console.error('Error guardando correo:', error);
+        res.status(500).json({ success: false, error: 'Error interno del servidor' });
     }
 });
 

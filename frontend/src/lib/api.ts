@@ -109,6 +109,8 @@ export type Service = {
 
 export type AccountInfo = {
   username: string;
+  /** Vacío si la cuenta aún no tiene correo. */
+  email: string;
   online: string;
   joindate: string;
   last_ip: string;
@@ -146,6 +148,28 @@ export type ProfessionPurchase = {
   status: ProfessionPurchaseStatus;
   handled_by: string | null;
   completed_at: string | null;
+  created_at: string;
+};
+
+/** Solicitudes de "Olvidé mi contraseña". */
+export type PasswordRequestStatus = 'pending' | 'reset' | 'discarded';
+export type PasswordRequest = {
+  id: number;
+  accountId: number;
+  /** null si la cuenta ya no existe. */
+  account_name: string | null;
+  email: string;
+  registered_email: string | null;
+  email_match: boolean;
+  /** Cuenta que la tienda usa para SOAP: no se reinicia desde el panel. */
+  is_soap: boolean;
+  /** Cuenta GM o ID 1: no se reinicia desde el panel. */
+  is_protected: boolean;
+  status: PasswordRequestStatus;
+  /** Clave temporal; null cuando el jugador ya la cambió. */
+  new_password: string | null;
+  handled_by: string | null;
+  handled_at: string | null;
   created_at: string;
 };
 
@@ -205,6 +229,41 @@ export type ArenaTeam = {
   members: ArenaMember[];
 };
 
+/** PVP Rankings: qué periodo mostrar. 'actual' = temporada del mes en curso; un número = una temporada pasada. */
+export type RankPeriod = 'actual' | 'historico' | number;
+/** Filtros de los rankings. Arenas solo usa la facción. */
+export type RankFilters = { faction?: 'alianza' | 'horda' | null; classId?: number | null; raceId?: number | null };
+export type RankQuery = RankFilters & { period?: RankPeriod };
+export type Season = { id: number; name: string };
+export type SeasonList = { current: Season | null; past: Season[] };
+
+/** Actividad reciente: a = quien mató o ganó el duelo; b = la víctima o el perdedor. */
+export type ActivityPlayer = { guid: number; name: string; classId: number; className: string | null };
+export type ActivityEvent = { kind: 'muerte' | 'duelo'; id: string; ago: number; a: ActivityPlayer; b: ActivityPlayer };
+
+/** Ficha unificada. a/b = ganados/perdidos en duelos, asesinatos/muertes en muertes totales. */
+export type PvpStanding = { position: number; a: number; b: number } | null;
+export type PvpBlock = { historic: PvpStanding; season: PvpStanding; rivals: number };
+export type PvpProfile = {
+  /** classId/raceId 0 si no se conocen; entonces className/raceName traen el texto guardado por el ranking. */
+  player: { guid: number; name: string; level: number; gender: 0 | 1; classId: number; raceId: number; className: string | null; raceName: string | null };
+  season: Season | null;
+  duels: PvpBlock;
+  kills: PvpBlock;
+  arenas: ArenaTeam[];
+};
+
+/** ?period=...&faction=...&class=...&race=... (solo lo que venga). */
+function rankParams(o: RankQuery = {}) {
+  const p = new URLSearchParams();
+  if (o.period !== undefined) p.set('period', String(o.period));
+  if (o.faction) p.set('faction', o.faction);
+  if (o.classId) p.set('class', String(o.classId));
+  if (o.raceId) p.set('race', String(o.raceId));
+  const s = p.toString();
+  return s ? '&' + s : '';
+}
+
 /* ------------------------------- Endpoints ------------------------------- */
 
 export const endpoints = {
@@ -237,30 +296,38 @@ export const endpoints = {
   accountInfo: () => api<{ account: AccountInfo }>('/api/account/info').then((r) => r.account),
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
     api<{ message: string }>('/api/account/change-password', { body: { currentPassword, newPassword, confirmPassword } }),
+  saveEmail: (currentPassword: string, email: string) => api<{ email: string }>('/api/account/email', { body: { currentPassword, email } }),
 
-  rankings: (top: 10 | 50) => api<{ players: RankPlayer[] }>(`/api/rankings?top=${top}`).then((r) => r.players || []),
-  rankingSearch: (q: string) => api<{ players: RankPlayer[] }>(`/api/rankings/search?q=${encodeURIComponent(q)}`).then((r) => r.players || []),
+  rankings: (top: 10 | 50, o?: RankQuery) => api<{ players: RankPlayer[] }>(`/api/rankings?top=${top}${rankParams(o)}`).then((r) => r.players || []),
+  rankingSearch: (q: string, o?: RankQuery) => api<{ players: RankPlayer[] }>(`/api/rankings/search?q=${encodeURIComponent(q)}${rankParams(o)}`).then((r) => r.players || []),
   rankingPlayer: (guid: number) => api<{ player: RankPlayerDetail }>(`/api/rankings/player/${guid}`).then((r) => r.player),
   /** side 'won': a quién ha derrotado más veces. side 'lost': quién lo ha derrotado más veces. */
   rankingRivals: (guid: number, side: 'won' | 'lost', page: number) =>
     api<RankRivalsPage>(`/api/rankings/player/${guid}/rivals?side=${side}&page=${page}`),
 
-  kills: (top: 10 | 50) => api<{ players: KillPlayer[] }>(`/api/kills?top=${top}`).then((r) => r.players || []),
-  killSearch: (q: string) => api<{ players: KillPlayer[] }>(`/api/kills/search?q=${encodeURIComponent(q)}`).then((r) => r.players || []),
+  kills: (top: 10 | 50, o?: RankQuery) => api<{ players: KillPlayer[] }>(`/api/kills?top=${top}${rankParams(o)}`).then((r) => r.players || []),
+  killSearch: (q: string, o?: RankQuery) => api<{ players: KillPlayer[] }>(`/api/kills/search?q=${encodeURIComponent(q)}${rankParams(o)}`).then((r) => r.players || []),
   killPlayer: (guid: number) => api<{ player: KillPlayerDetail }>(`/api/kills/player/${guid}`).then((r) => r.player),
   /** side 'kills': a quién ha matado más veces. side 'deaths': quién lo ha matado más veces. */
   killRivals: (guid: number, side: 'kills' | 'deaths', page: number) =>
     api<RankRivalsPage>(`/api/kills/player/${guid}/rivals?side=${side}&page=${page}`),
 
-  arena: (type: ArenaType, top: 10 | 30) => api<{ teams: ArenaTeam[] }>(`/api/arena?type=${type}&top=${top}`).then((r) => r.teams || []),
+  arena: (type: ArenaType, top: 10 | 30, faction?: RankFilters['faction']) =>
+    api<{ teams: ArenaTeam[] }>(`/api/arena?type=${type}&top=${top}${rankParams({ faction })}`).then((r) => r.teams || []),
   /** Busca en todas las modalidades, por nombre de equipo o de integrante. Incluye equipos sin partidos. */
   arenaSearch: (q: string) => api<{ teams: ArenaTeam[] }>(`/api/arena/search?q=${encodeURIComponent(q)}`).then((r) => r.teams || []),
   /** Equipos de los personajes de la cuenta con sesión. */
   arenaMine: () => api<{ teams: ArenaTeam[] }>('/api/arena/mine').then((r) => r.teams || []),
   arenaTeam: (id: number) => api<{ team: ArenaTeam }>(`/api/arena/team/${id}`).then((r) => r.team),
 
-  register: (username: string, password: string, confirmPassword: string) =>
-    api<{ message: string }>('/auth/register', { body: { username, password, confirmPassword } }),
+  pvpSeasons: () => api<SeasonList>('/api/pvp/seasons'),
+  pvpActivity: () => api<{ events: ActivityEvent[] }>('/api/pvp/activity').then((r) => r.events || []),
+  /** Ficha unificada: Duelos, Muertes totales y Arenas del mismo personaje. */
+  pvpPlayer: (guid: number) => api<PvpProfile>(`/api/pvp/player/${guid}`),
+
+  forgotPassword: (username: string, email: string) => api('/auth/forgot-password', { body: { username, email } }),
+  register: (username: string, email: string, password: string, confirmPassword: string) =>
+    api<{ message: string }>('/auth/register', { body: { username, email, password, confirmPassword } }),
 
   admin: {
     items: () => api<{ items: Item[] }>('/api/admin/items').then((r) => r.items || []),
@@ -272,5 +339,10 @@ export const endpoints = {
       api<{ purchases: ProfessionPurchase[] }>(`/api/admin/profession-purchases?status=${status}`).then((r) => r.purchases || []),
     deliverProfession: (id: number) => api<{ message: string }>(`/api/admin/profession-purchases/${id}/deliver`, { method: 'POST' }),
     cancelProfession: (id: number) => api<{ message: string }>(`/api/admin/profession-purchases/${id}/cancel`, { method: 'POST' }),
+    passwordRequestCount: () => api<{ pending: number }>('/api/admin/password-requests/count').then((r) => r.pending),
+    passwordRequests: (status: PasswordRequestStatus) =>
+      api<{ requests: PasswordRequest[] }>(`/api/admin/password-requests?status=${status}`).then((r) => r.requests || []),
+    resetPassword: (id: number) => api<{ message: string }>(`/api/admin/password-requests/${id}/reset`, { method: 'POST' }),
+    discardPasswordRequest: (id: number) => api<{ message: string }>(`/api/admin/password-requests/${id}/discard`, { method: 'POST' }),
   },
 };

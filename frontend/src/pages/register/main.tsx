@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { LuCircleCheck } from 'react-icons/lu';
 import { endpoints, mensajeDe } from '../../lib/api';
+import { correoValido } from '../../lib/cuenta';
 import { PaginaAcceso, mountPublic } from '../../public/public';
 import { PasswordInput, Requisitos } from '../../ui/password';
 import { Aviso, Giro } from '../../ui/ui';
 
 function Registro() {
   const [usuario, setUsuario] = useState('');
+  const [correo, setCorreo] = useState('');
   const [clave, setClave] = useState('');
   const [repetir, setRepetir] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -24,7 +26,7 @@ function Registro() {
     { ok: clave.length > 0 && /^[\x20-\x7E]+$/.test(clave), text: 'Sin ñ ni acentos' },
     { ok: clave.length > 0 && clave === repetir, text: 'Las dos contraseñas coinciden' },
   ];
-  const valido = [...reqUsuario, ...reqClave].every((r) => r.ok);
+  const valido = [...reqUsuario, ...reqClave].every((r) => r.ok) && correoValido(correo);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -33,7 +35,7 @@ function Registro() {
     setError('');
     setEnviando(true);
     try {
-      await endpoints.register(u, clave, repetir);
+      await endpoints.register(u, correo.trim(), clave, repetir);
       setCreada(u.toLowerCase());
     } catch (err) {
       setError(mensajeDe(err));
@@ -73,6 +75,16 @@ function Registro() {
             aria-invalid={tocado && !reqUsuario.every((r) => r.ok) ? true : undefined} aria-describedby="r-usuario-reqs"
           />
           <Requisitos id="r-usuario-reqs" items={reqUsuario} />
+        </div>
+        <div className="campo">
+          <label className="campo-etiqueta" htmlFor="r-correo">Correo electrónico</label>
+          <input
+            id="r-correo" type="email" className="entrada" autoComplete="email" maxLength={254}
+            value={correo} onChange={(e) => { setCorreo(e.target.value); setError(''); }}
+            aria-invalid={tocado && !correoValido(correo) ? true : undefined} aria-describedby="r-correo-ayuda"
+          />
+          {tocado && !correoValido(correo) && <p className="campo-error">Escribe un correo electrónico válido.</p>}
+          <p className="campo-ayuda" id="r-correo-ayuda">Lo usaremos para comprobar que la cuenta es tuya si olvidas la contraseña.</p>
         </div>
         <div className="campo">
           <label className="campo-etiqueta" htmlFor="r-clave">Contraseña</label>

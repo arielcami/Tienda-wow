@@ -1,5 +1,8 @@
 import express from 'express';
 import database from '../config/database.js';
+import { cacheCorta } from '../util/cacheCorta.js';
+import { consultarRanking, leerFiltros, claveFiltros } from '../services/rankingPvp.js';
+import { resolverPeriodo, sinTablas, AVISO_SIN_TABLAS } from '../services/temporadas.js';
 
 // PVP Rankings: solo lectura. Las dos tablas viven en la base de personajes y las llena el script del juego.
 //   aa_duel_ranks          -> 1 fila por jugador (victorias y derrotas en duelos válidos)
@@ -47,45 +50,53 @@ function guidValido(valor) {
     return Number.isInteger(n) && n > 0 && n <= 4294967295 ? n : null;
 }
 
-// GET /api/rankings?top=10|50  -> los mejores duelistas
+/** Fila de consultarRanking -> forma que espera la página (won/lost). */
+function deRanking(p) {
+    return {
+        guid: p.guid, name: p.name, level: p.level, className: p.className, raceName: p.raceName,
+        gender: p.gender, won: p.a, lost: p.b, position: p.position
+    };
+}
+
+/** Error al leer el ranking: si faltan las tablas de temporadas, se dice cuál SQL ejecutar. */
+function responderError(res, error, texto) {
+    if (sinTablas(error)) return res.status(503).json({ error: AVISO_SIN_TABLAS });
+    console.error(texto, error);
+    return res.status(500).json({ error: 'No se pudo cargar el ranking.' });
+}
+
+// GET /api/rankings?top=10|50&period=actual|historico|<id temporada>&faction=alianza|horda&class=<id>&race=<id>
+// Sin period se usa la temporada en curso. Con filtros, el puesto es dentro del filtro.
 router.get('/', async (req, res) => {
     try {
         const top = TOPS.includes(Number(req.query.top)) ? Number(req.query.top) : TOPS[0];
-        const [rows] = await database.charactersPool.query(
-            `SELECT ${COLUMNAS} FROM aa_duel_ranks r
-             WHERE r.active = 1
-             ORDER BY ${ORDEN}
-             LIMIT ?`,
-            [top]
+        const fuente = await resolverPeriodo(req.query.period);
+        if (!fuente) return res.status(404).json({ error: 'Esa temporada no existe.' });
+        const filtros = leerFiltros(req.query);
+        // Caché corta: la lista se reutiliza unos segundos entre visitas (ver util/cacheCorta.js)
+        const players = await cacheCorta(`duelos:${fuente.clave}:${claveFiltros(filtros)}:${top}`, async () =>
+            (await consultarRanking('duelos', { fuente, filtros, top })).map(deRanking)
         );
-        res.json({ players: rows.map((row, i) => ({ ...jugador(row), position: i + 1 })) });
+        res.json({ players });
     } catch (error) {
-        console.error('Error obteniendo el ranking PVP:', error);
-        res.status(500).json({ error: 'No se pudo cargar el ranking.' });
+        responderError(res, error, 'Error obteniendo el ranking PVP:');
     }
 });
 
-// GET /api/rankings/search?q=texto  -> jugadores activos cuyo nombre contiene el texto, con su puesto real
+// GET /api/rankings/search?q=texto (&period, &faction, &class, &race igual que arriba)
+//   -> jugadores cuyo nombre contiene el texto, con su puesto en ese ranking
 router.get('/search', async (req, res) => {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
         if (q.length < 2 || q.length > 30) {
             return res.json({ players: [] });
         }
-        // % y _ son comodines en LIKE: se escapan para buscar el texto tal cual
-        const patron = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-        const [rows] = await database.charactersPool.query(
-            `SELECT ${COLUMNAS}, ${PUESTO} AS position
-             FROM aa_duel_ranks r
-             WHERE r.active = 1 AND r.player_name LIKE ?
-             ORDER BY position ASC
-             LIMIT 20`,
-            [patron]
-        );
-        res.json({ players: rows.map(jugador) });
+        const fuente = await resolverPeriodo(req.query.period);
+        if (!fuente) return res.status(404).json({ error: 'Esa temporada no existe.' });
+        const filas = await consultarRanking('duelos', { fuente, filtros: leerFiltros(req.query), q });
+        res.json({ players: filas.map(deRanking) });
     } catch (error) {
-        console.error('Error buscando en el ranking PVP:', error);
-        res.status(500).json({ error: 'No se pudo hacer la búsqueda.' });
+        responderError(res, error, 'Error buscando en el ranking PVP:');
     }
 });
 

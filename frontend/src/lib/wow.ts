@@ -62,6 +62,14 @@ export function faccion(raza: number): 'Alianza' | 'Horda' {
   return ALIANZA.has(raza) ? 'Alianza' : 'Horda';
 }
 
+/** Ids de clase y raza en el orden del juego (para las listas de filtros). */
+export const CLASES_IDS = Object.keys(clases).map(Number);
+export const RAZAS_IDS = Object.keys(razas).map(Number);
+/** Id de la raza a partir del nombre en español (0 si no se reconoce). */
+export function idRazaNombre(nombre: string | null | undefined) {
+  return (nombre ? razaPorNombre.get(sinTildes(nombre)) : undefined) ?? 0;
+}
+
 /** El dinero del juego se guarda en cobre: 1 oro = 10 000 cobre. */
 export function oro(cobre: number) {
   return Math.floor((cobre || 0) / 10000).toLocaleString('es');

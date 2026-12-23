@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { LuHistory } from 'react-icons/lu';
 import { endpoints, mensajeDe } from '../lib/api';
 import { useAsync } from '../lib/hooks';
+import { correoValido } from '../lib/cuenta';
 import { Aviso, Dialog, Giro, Tokens, Vacio } from '../ui/ui';
 import { PasswordInput, Requisitos } from '../ui/password';
 
@@ -25,7 +26,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 function Datos() {
-  const { data, error, loading } = useAsync(endpoints.accountInfo);
+  const { data, error, loading, set } = useAsync(endpoints.accountInfo);
   if (loading) return <div style={{ padding: 'var(--s-5) 0' }}><Giro label="Cargando tu cuenta" /></div>;
   if (error || !data) return <Aviso kind="error">No pudimos cargar tu cuenta. {error?.message}</Aviso>;
 
@@ -46,11 +47,76 @@ function Datos() {
         <dt>Sistema</dt><dd>{data.os}</dd>
         <dt>Última IP</dt><dd>{data.last_ip}</dd>
       </dl>
+      <Correo actual={data.email} onGuardado={(email) => set({ ...data, email })} />
     </div>
   );
 }
 
-function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
+/** Correo de la cuenta: con él un GM comprueba al dueño si olvida su contraseña. */
+function Correo({ actual, onGuardado }: { actual: string; onGuardado: (email: string) => void }) {
+  const [editando, setEditando] = useState(false);
+  const [correo, setCorreo] = useState('');
+  const [clave, setClave] = useState('');
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar(e: FormEvent) {
+    e.preventDefault();
+    if (!correoValido(correo)) { setError('Escribe un correo electrónico válido.'); return; }
+    setError('');
+    setGuardando(true);
+    try {
+      const r = await endpoints.saveEmail(clave, correo.trim());
+      setEditando(false);
+      setClave('');
+      onGuardado(r.email);
+    } catch (err) {
+      setError(mensajeDe(err));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (!editando) {
+    return (
+      <Aviso kind={actual ? 'info' : 'atencion'}>
+        {actual ? <>Correo de la cuenta: <strong style={{ overflowWrap: 'anywhere' }}>{actual}</strong>.</> : 'Tu cuenta no tiene correo. Agrégalo para poder recuperarla si olvidas la contraseña.'}{' '}
+        <button type="button" className="btn btn-secundario btn-chico" onClick={() => { setCorreo(actual); setEditando(true); }}>
+          {actual ? 'Cambiar correo' : 'Agregar correo'}
+        </button>
+      </Aviso>
+    );
+  }
+
+  return (
+    <form onSubmit={guardar} style={{ display: 'grid', gap: 'var(--s-4)' }} noValidate>
+      <div className="campo">
+        <label className="campo-etiqueta" htmlFor="cuenta-correo">Correo electrónico</label>
+        <input id="cuenta-correo" type="email" className="entrada" autoComplete="email" maxLength={254} autoFocus value={correo} onChange={(e) => { setCorreo(e.target.value); setError(''); }} />
+      </div>
+      <div className="campo">
+        <label className="campo-etiqueta" htmlFor="cuenta-correo-clave">Contraseña actual</label>
+        <PasswordInput id="cuenta-correo-clave" autoComplete="current-password" value={clave} onChange={(e) => { setClave(e.target.value); setError(''); }} />
+      </div>
+      {error && <Aviso kind="error">{error}</Aviso>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-3)' }}>
+        <button type="button" className="btn btn-secundario" onClick={() => { setEditando(false); setClave(''); setError(''); }} disabled={guardando}>Cancelar</button>
+        <button type="submit" className="btn btn-primario" disabled={guardando || !correo.trim() || !clave}>
+          {guardando ? <Giro label="Guardando" /> : 'Guardar correo'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type CambiarClaveProps = { onBusy?: (b: boolean) => void; guia?: string; etiquetaActual?: string };
+
+/** También la usa la página de cambio obligatorio (clave temporal puesta por un GM). */
+export function CambiarClave({
+  onBusy = () => {},
+  guia = 'La nueva contraseña reemplaza la del juego y la de la tienda. Al guardarla se cerrará tu sesión.',
+  etiquetaActual = 'Contraseña actual',
+}: CambiarClaveProps) {
   const [actual, setActual] = useState('');
   const [nueva, setNueva] = useState('');
   const [repetir, setRepetir] = useState('');
@@ -76,7 +142,7 @@ function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
       const msg = mensajeDe(err);
       setEstado('editando');
       onBusy(false);
-      if (/actual es incorrecta/i.test(msg)) setError({ campo: 'actual', msg: 'La contraseña actual no es correcta.' });
+      if (/actual es incorrecta/i.test(msg)) setError({ campo: 'actual', msg: `La ${etiquetaActual.toLowerCase()} no es correcta.` });
       else setError({ msg });
     }
   }
@@ -91,9 +157,9 @@ function CambiarClave({ onBusy }: { onBusy: (b: boolean) => void }) {
 
   return (
     <form onSubmit={enviar} style={{ display: 'grid', gap: 'var(--s-4)' }} noValidate>
-      <p className="texto-guia">La nueva contraseña reemplaza la del juego y la de la tienda. Al guardarla se cerrará tu sesión.</p>
+      <p className="texto-guia">{guia}</p>
       <div className="campo">
-        <label className="campo-etiqueta" htmlFor="clave-actual">Contraseña actual</label>
+        <label className="campo-etiqueta" htmlFor="clave-actual">{etiquetaActual}</label>
         <PasswordInput id="clave-actual" autoComplete="current-password" value={actual} onChange={(e) => { setActual(e.target.value); setError(null); }} invalid={error?.campo === 'actual'} aria-describedby={error?.campo === 'actual' ? 'clave-actual-error' : undefined} />
         {error?.campo === 'actual' && <p className="campo-error" id="clave-actual-error">{error.msg}</p>}
       </div>

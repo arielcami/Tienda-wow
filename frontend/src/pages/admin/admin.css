@@ -6,7 +6,7 @@
 .resumen dd { margin: 0; font-family: var(--f-display); font-size: var(--t-36); font-weight: 700; line-height: 1.1; color: var(--oro-claro); text-shadow: 0 0 20px rgb(255 190 0 / 0.35); }
 .resumen dd .tokens { font-weight: 500; }
 
-.pestanas-admin { max-width: 32rem; margin-bottom: var(--s-6); }
+.pestanas-admin { max-width: 44rem; margin-bottom: var(--s-6); }
 
 .barra-admin { display: flex; gap: var(--s-3); margin-bottom: var(--s-4); flex-wrap: wrap; }
 
@@ -29,7 +29,23 @@
 .estado.on::before { background: var(--ok); }
 .estado.off { color: var(--texto-2); }
 .estado.off::before { background: var(--texto-3); }
+.estado.mal { color: var(--error); }
+.estado.mal::before { background: var(--error); }
+.estado.duda { color: var(--q-legend); }
+.estado.duda::before { background: var(--q-legend); }
 .acciones { display: flex; gap: var(--s-1); justify-content: flex-end; }
+
+/* Solicitudes de contraseña */
+.pestana-numero { display: inline-block; min-width: 1.4em; margin-left: var(--s-2); padding: 0 0.4em; border-radius: 1em; background: var(--oro); color: #2b1800; font-weight: 600; text-align: center; }
+.celda-correo { display: grid; gap: 2px; }
+.celda-correo strong { font-weight: 500; overflow-wrap: anywhere; }
+.celda-correo .estado { white-space: normal; }
+.clave-copiar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); width: 13.5rem; cursor: pointer; user-select: none; -webkit-user-select: none; font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.04em; }
+.clave-copiar svg { flex: none; width: 1.1rem; height: 1.1rem; color: var(--texto-2); }
+.clave-copiar:hover svg { color: var(--oro-claro); }
+.aviso-copiado { position: fixed; z-index: 100; translate: -50% calc(-100% - 12px); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); border: 1px solid var(--linea-fuerte); background: #1d140e; color: var(--oro-claro); font-size: var(--t-14); font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 0.6); animation: aviso-copiado 1.6s ease both; }
+@keyframes aviso-copiado { 0% { opacity: 0; } 8%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.clave-cambiada { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ok); font-weight: 500; }
 
 /* Editor */
 .formulario { display: grid; gap: var(--s-5); }

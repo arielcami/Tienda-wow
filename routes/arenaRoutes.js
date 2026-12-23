@@ -1,5 +1,6 @@
 import express from 'express';
 import database from '../config/database.js';
+import { cacheCorta } from '../util/cacheCorta.js';
 
 // Arenas (PVP Rankings): solo lectura. Tablas oficiales de AzerothCore en la base de personajes:
 //   arena_team              -> 1 fila por equipo (rating, partidos y victorias de semana y temporada, colores del estandarte)
@@ -120,20 +121,33 @@ async function conIntegrantes(equipos) {
     });
 }
 
-// GET /api/arena?type=2|3|5&top=10|30  -> clasificación de una modalidad (solo equipos con partidos)
+// Facción de un equipo: la de la raza de su capitán (en 3.3.5a un equipo no mezcla facciones)
+const RAZAS_FACCION = { alianza: [1, 3, 4, 7, 11], horda: [2, 5, 6, 8, 10] };
+
+// GET /api/arena?type=2|3|5&top=10|30&faction=alianza|horda  -> clasificación de una modalidad (solo equipos con partidos)
+// Con facción, el puesto es dentro de esa facción.
 router.get('/', async (req, res) => {
     try {
         const type = tipoValido(req.query.type) ?? TIPOS[0];
         const top = TOPS.includes(Number(req.query.top)) ? Number(req.query.top) : TOPS[0];
-        const [rows] = await database.charactersPool.query(
-            `SELECT ${COLUMNAS} FROM arena_team t
-             WHERE t.type = ? AND t.seasonGames > 0
-             ORDER BY ${ORDEN}
-             LIMIT ?`,
-            [type, top]
-        );
-        const equipos = rows.map((row, i) => ({ ...equipo(row), position: i + 1 }));
-        res.json({ teams: await conIntegrantes(equipos) });
+        const faccion = RAZAS_FACCION[req.query.faction] ? req.query.faction : null;
+        // Lista fija según la facción (no viene del navegador)
+        const filtroFaccion = faccion
+            ? `AND EXISTS (SELECT 1 FROM characters cap WHERE cap.guid = t.captainGuid AND cap.race IN (${RAZAS_FACCION[faccion].join(', ')}))`
+            : '';
+        // Caché corta: la clasificación se reutiliza unos segundos entre visitas (ver util/cacheCorta.js)
+        const teams = await cacheCorta(`arenas:${type}:${faccion || '-'}:${top}`, async () => {
+            const [rows] = await database.charactersPool.query(
+                `SELECT ${COLUMNAS} FROM arena_team t
+                 WHERE t.type = ? AND t.seasonGames > 0 ${filtroFaccion}
+                 ORDER BY ${ORDEN}
+                 LIMIT ?`,
+                [type, top]
+            );
+            const equipos = rows.map((row, i) => ({ ...equipo(row), position: i + 1 }));
+            return conIntegrantes(equipos);
+        });
+        res.json({ teams });
     } catch (error) {
         console.error('Error obteniendo la clasificación de arenas:', error);
         res.status(500).json({ error: 'No se pudo cargar la clasificación de arenas.' });
@@ -212,5 +226,17 @@ router.get('/team/:id', async (req, res) => {
         res.status(500).json({ error: 'No se pudo cargar el equipo.' });
     }
 });
+
+/** Equipos de arena de un personaje (para su ficha unificada en PVP Rankings). */
+export async function equiposDeJugador(guid) {
+    const [rows] = await database.charactersPool.query(
+        `SELECT ${COLUMNAS}, ${PUESTO} AS position
+         FROM arena_team t
+         WHERE t.arenaTeamId IN (SELECT arenaTeamId FROM arena_team_member WHERE guid = ?)
+         ORDER BY t.type ASC`,
+        [guid]
+    );
+    return conIntegrantes(rows.map(equipo));
+}
 
 export default router;

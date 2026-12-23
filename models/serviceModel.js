@@ -15,6 +15,16 @@ const MANUAL_SERVICE_TYPES = ['spell'];
 // Servicios que se activan al volver a entrar con el personaje (flag at_login)
 const AT_LOGIN_SERVICE_TYPES = ['rename', 'customize', 'faction_change', 'race_change'];
 
+// Servicios que no sirve comprar otra vez mientras el anterior no se haya usado o reflejado en la BD
+const NO_REPEAT_SERVICE_TYPES = [...AT_LOGIN_SERVICE_TYPES, 'level_up'];
+
+// Tras el comando, el worldserver tarda un instante en escribir el cambio en la BD.
+// Durante estos segundos la compra recién hecha cuenta como pendiente.
+const RECENT_PURCHASE_SECONDS = 15;
+
+// Tope de "Aumentar XP Rate": un personaje no puede pasar de este rate
+const MAX_XP_RATE = 20;
+
 // Razas de la Horda: orco, no-muerto, tauren, trol, elfo de sangre
 const HORDE_RACES = [2, 5, 6, 8, 10];
 
@@ -70,9 +80,11 @@ class ServiceModel {
         }
     }
 
-    static async verifyCharacterOwnership(accountId, characterGuid) {
+    // db: dentro de una transacción hay que pasar su conexión. Pedir otra al pool desde ahí puede dejar
+    // a todas las compras esperándose entre sí (y la tienda colgada) si llegan muchas a la vez.
+    static async verifyCharacterOwnership(accountId, characterGuid, db = charactersPool) {
         try {
-            const [characters] = await charactersPool.execute(
+            const [characters] = await db.execute(
                 'SELECT guid, name, race, class, level, online, money FROM characters WHERE account = ? AND guid = ?',
                 [accountId, characterGuid]
             );
@@ -186,13 +198,12 @@ class ServiceModel {
         );
     }
 
-    // ¿El personaje ya tiene pendiente este cambio (nombre, apariencia, facción, raza)?
-    // - Desconectado: basta con mirar el flag at_login en la BD.
-    // - Conectado: el worldserver guarda el flag en memoria y lo escribe en la BD más tarde,
-    //   así que también se revisa si ya se compró este servicio durante la sesión actual.
-    static async hasPendingAtLoginService(db, characterGuid, service) {
+    // ¿El personaje ya tiene pendiente este servicio (nombre, apariencia, facción, raza o nivel 80)?
+    // - Desconectado: se mira el flag at_login en la BD y si se compró hace unos segundos.
+    // - Conectado: el worldserver guarda el cambio en memoria y lo escribe en la BD más tarde,
+    //   así que se revisa si ya se compró este servicio durante la sesión actual.
+    static async hasPendingService(db, characterGuid, service) {
         const flag = Number(service.at_login_flag) || 0;
-        if (flag === 0) return false;
 
         const [rows] = await db.execute(
             'SELECT at_login, online, logout_time FROM characters WHERE guid = ?',
@@ -207,18 +218,15 @@ class ServiceModel {
             return true;
         }
 
-        if (row.online === 1) {
-            const [purchases] = await db.execute(
-                `SELECT 1 FROM aa_tienda_service_purchases
-                 WHERE character_guid = ? AND service_id = ? AND status = 'completed'
-                   AND completed_at > FROM_UNIXTIME(?)
-                 LIMIT 1`,
-                [characterGuid, service.id, row.logout_time || 0]
-            );
-            return purchases.length > 0;
-        }
-
-        return false;
+        const [purchases] = await db.execute(
+            `SELECT 1 FROM aa_tienda_service_purchases
+             WHERE character_guid = ? AND service_id = ? AND status = 'completed'
+               AND (completed_at > NOW() - INTERVAL ${RECENT_PURCHASE_SECONDS} SECOND
+                    OR (? = 1 AND completed_at > FROM_UNIXTIME(?)))
+             LIMIT 1`,
+            [characterGuid, service.id, row.online === 1 ? 1 : 0, row.logout_time || 0]
+        );
+        return purchases.length > 0;
     }
 
     // Busca en game_tele la ciudad de destino para "Desatascar".
@@ -278,9 +286,21 @@ class ServiceModel {
             }
         }
 
-        if (AT_LOGIN_SERVICE_TYPES.includes(service.service_type)) {
-            if (await this.hasPendingAtLoginService(db, character.guid, service)) {
-                throw new Error('Este personaje ya tiene este servicio pendiente. Úsalo al entrar al juego antes de volver a comprarlo.');
+        if (NO_REPEAT_SERVICE_TYPES.includes(service.service_type)) {
+            if (await this.hasPendingService(db, character.guid, service)) {
+                throw new Error(service.service_type === 'level_up'
+                    ? 'Ya compraste este servicio para este personaje. Sal del juego y vuelve a entrar para ver el cambio.'
+                    : 'Este personaje ya tiene este servicio pendiente. Úsalo al entrar al juego antes de volver a comprarlo.');
+            }
+        }
+
+        if (service.service_type === 'xp_boost') {
+            const [xpRows] = await db.execute(
+                'SELECT xp_rate FROM aa_tienda_xp_ratings WHERE player_guid = ?',
+                [character.guid]
+            );
+            if (xpRows.length > 0 && Number(xpRows[0].xp_rate) >= MAX_XP_RATE) {
+                throw new Error(`${character.name} ya tiene el XP Rate máximo (${MAX_XP_RATE}x)`);
             }
         }
 
@@ -534,21 +554,20 @@ class ServiceModel {
         try {
             await connection.beginTransaction();
 
+            // Bloquea el saldo de la cuenta hasta el commit: si el jugador lanza dos compras a la vez,
+            // la segunda espera aquí y luego ve la primera. Así no se cobra dos veces el mismo cambio
+            // ni se pasa del límite de 2 profesiones. Debe ser la PRIMERA consulta de la transacción:
+            // MySQL fija lo que esta puede ver en su primera lectura normal.
+            await connection.execute(
+                'SELECT tokens FROM aa_tienda_tokens WHERE accountId = ? FOR UPDATE',
+                [accountId]
+            );
+
             const service = await this.getServiceDetails(serviceId);
-            const character = await this.verifyCharacterOwnership(accountId, characterGuid);
+            const character = await this.verifyCharacterOwnership(accountId, characterGuid, connection);
 
             if (!service || !character) {
                 throw new Error('Validación fallida');
-            }
-
-            if (service.service_type === 'spell') {
-                // Bloquea el saldo de la cuenta hasta el commit: si el jugador lanza dos compras
-                // de profesión a la vez, la segunda espera aquí y luego ve la primera como pendiente,
-                // así no se puede pasar del límite de 2 profesiones.
-                await connection.execute(
-                    'SELECT tokens FROM aa_tienda_tokens WHERE accountId = ? FOR UPDATE',
-                    [accountId]
-                );
             }
 
             // Mismas reglas que en la validación (por si algo cambió entre validar y comprar)

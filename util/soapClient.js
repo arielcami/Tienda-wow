@@ -15,6 +15,18 @@ const SOAP_PASSWORD = process.env.SOAP_PASSWORD;
 // Errores de red en los que el comando seguro NO llegó al worldserver
 const NO_LLEGO = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'];
 
+/** ¿Es la cuenta que la tienda usa para SOAP? Si cambia su contraseña, la tienda pierde la conexión. */
+export function isSoapAccount(username) {
+    return Boolean(SOAP_USER) && String(username).toLowerCase() === SOAP_USER.trim().toLowerCase();
+}
+
+// reason: causa del fallo, para que el panel del GM pueda explicarla
+function soapError(message, reason) {
+    const err = new Error(message);
+    err.reason = reason;
+    return err;
+}
+
 function escapeXml(text) {
     return String(text)
         .replace(/&/g, '&amp;')
@@ -35,7 +47,7 @@ export function sanitizeCommandText(text) {
  */
 export async function executeCommand(command) {
     if (!SOAP_USER || !SOAP_PASSWORD) {
-        throw new Error('SOAP no configurado: faltan SOAP_USER / SOAP_PASSWORD en .env');
+        throw soapError('SOAP no configurado: faltan SOAP_USER / SOAP_PASSWORD en .env', 'config');
     }
 
     const envelope =
@@ -57,7 +69,7 @@ export async function executeCommand(command) {
             validateStatus: () => true
         });
     } catch (error) {
-        const err = new Error(`No se pudo conectar con el worldserver (SOAP): ${error.message}`);
+        const err = soapError(`No se pudo conectar con el worldserver (SOAP): ${error.message}`, 'connection');
         // ¿El comando pudo haberse ejecutado?
         // - Conexión rechazada o servidor no encontrado: el comando nunca llegó (seguro devolver los tokens).
         // - Tiempo agotado o conexión cortada: el worldserver pudo haberlo ejecutado igual,
@@ -69,13 +81,18 @@ export async function executeCommand(command) {
     const body = String(response.data || '');
 
     if (response.status === 401) {
-        throw new Error('SOAP: usuario o contraseña incorrectos, o la cuenta no es GM nivel 3');
+        throw soapError('SOAP: usuario o contraseña incorrectos (SOAP_USER / SOAP_PASSWORD en .env)', 'credentials');
+    }
+    if (response.status === 403) {
+        throw soapError('SOAP: la cuenta de SOAP_USER no es GM nivel 3', 'level');
     }
 
     const fault = body.match(/<faultstring>([\s\S]*?)<\/faultstring>/);
     if (fault || response.status >= 400) {
         const detail = fault ? fault[1].trim() : `HTTP ${response.status}`;
-        throw new Error(`El worldserver rechazó el comando: ${detail}`);
+        const err = soapError(`El worldserver rechazó el comando: ${detail}`, 'rejected');
+        err.detail = detail;
+        throw err;
     }
 
     const result = body.match(/<result>([\s\S]*?)<\/result>/);

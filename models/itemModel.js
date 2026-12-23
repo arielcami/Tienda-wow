@@ -4,6 +4,15 @@ import { sendItemsByMail } from '../util/soapClient.js';
 
 const { worldPool, charactersPool } = database;
 
+// El ID del ítem llega del navegador: solo se acepta un entero positivo escrito con dígitos.
+// Formas como "2.3162e4" las entendían distinto MySQL y JavaScript: se cobraba un ítem y se enviaba otro.
+function entryValido(valor) {
+    if (!/^[1-9]\d{0,9}$/.test(String(valor))) {
+        throw new Error('Item no encontrado o no disponible');
+    }
+    return Number(valor);
+}
+
 class ItemModel {
 
     // Obtener TODOS los items activos
@@ -120,6 +129,8 @@ class ItemModel {
     // Validar compra
     static async validatePurchase(accountId, characterGuid, itemEntry, characterName) {
         try {
+            itemEntry = entryValido(itemEntry);
+
             const [tokenRows] = await charactersPool.execute(
                 'SELECT tokens FROM aa_tienda_tokens WHERE accountId = ?',
                 [accountId]
@@ -132,7 +143,7 @@ class ItemModel {
             const userTokens = tokenRows[0].tokens;
 
             const [itemRows] = await worldPool.execute(
-                'SELECT token_cost, name FROM aa_store_items WHERE entry = ? AND estado = 1',
+                'SELECT entry, token_cost, name FROM aa_store_items WHERE entry = ? AND estado = 1',
                 [itemEntry]
             );
 
@@ -140,6 +151,7 @@ class ItemModel {
                 throw new Error('Item no encontrado o no disponible');
             }
 
+            itemEntry = itemRows[0].entry; // desde aquí, el ID de la base de datos: se cobra y se envía el mismo
             const itemCost = itemRows[0].token_cost;
             const itemName = itemRows[0].name;
 
@@ -188,8 +200,10 @@ class ItemModel {
                 throw new Error('Rating inválido. Debe ser entre 1 y 10');
             }
 
+            itemEntry = entryValido(itemEntry);
+
             const [itemRows] = await worldPool.execute(
-                'SELECT token_cost, name FROM aa_store_items WHERE entry = ? AND estado = 1',
+                'SELECT entry, token_cost, name FROM aa_store_items WHERE entry = ? AND estado = 1',
                 [itemEntry]
             );
 
@@ -197,6 +211,7 @@ class ItemModel {
                 throw new Error('Item no encontrado o no disponible');
             }
 
+            itemEntry = itemRows[0].entry; // desde aquí, el ID de la base de datos: se cobra y se envía el mismo
             const itemCost = itemRows[0].token_cost;
             const itemName = itemRows[0].name;
 

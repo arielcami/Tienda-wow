@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LuCircleAlert, LuCircleCheck, LuCoins, LuInfo, LuStar, LuX } from 'react-icons/lu';
-import { ICONO_VACIO, n } from '../lib/wow';
+import { ICONO_VACIO, n, retratoRaza } from '../lib/wow';
 import { Ambiente, Marco } from './ambiente';
 
 /* --------------------------------- Tokens --------------------------------- */
@@ -34,6 +34,15 @@ export function Ranura({ src, size = 48, alt = '' }: { src?: string | null; size
       />
     </span>
   );
+}
+
+/* --------------------------- Retrato de personaje --------------------------- */
+
+/** Retrato de la raza (con su género) al elegir personaje en las compras. Si la raza no se reconoce no se muestra nada.
+ *  alt vacío: la raza ya aparece escrita al lado. */
+export function RetratoPersonaje({ raza, genero }: { raza: number; genero: number }) {
+  const src = retratoRaza(raza, genero);
+  return src ? <img className="opcion-retrato" src={src} alt="" width={40} height={40} decoding="async" /> : null;
 }
 
 export function Giro({ label }: { label?: string }) {

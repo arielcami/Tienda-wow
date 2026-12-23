@@ -1,22 +1,33 @@
 import { useState, type ReactNode } from 'react';
-import { LuChevronLeft, LuChevronRight, LuSearch, LuSwords } from 'react-icons/lu';
+import { LuSearch, LuSwords } from 'react-icons/lu';
 import { endpoints, type RankPlayer } from '../../lib/api';
 import { useAsync, useDebounced, useQueryParam } from '../../lib/hooks';
 import { colorClaseNombre, n, retratoRazaNombre } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
-import { Aviso, Sheet, Vacio } from '../../ui/ui';
+import { Aviso, Vacio } from '../../ui/ui';
+import { Actividad } from './actividad';
 import { Arenas } from './arenas';
 import { Muertes } from './muertes';
+import { Perfil, type SeccionPerfil } from './perfil';
+import { Controles, Retrato, textoVacio, useEstadoRanking, type AbrirJugador, type PistaJugador } from './piezas';
 import { PODIO, pct } from './comun';
 import './rankings.css';
 
 /** Página PVP Rankings: tres vistas en pestañas, Duelos, Arenas y Muertes totales.
- *  ?v=arenas o ?v=muertes abren directamente esa vista.
+ *  ?v=arenas o ?v=muertes abren directamente esa vista; ?jugador=<guid> abre la ficha de un jugador.
  *  Cada vista pinta su propio encabezado (título, guía y buscador) y debajo las pestañas. */
 function Pagina() {
   const [vista, setVista] = useQueryParam('v', 'duelos');
   const arenas = vista === 'arenas';
   const muertes = vista === 'muertes';
+
+  // Ficha unificada del jugador (una sola para las tres vistas)
+  const [jugadorTexto, setJugador] = useQueryParam('jugador', '');
+  const [pista, setPista] = useState<PistaJugador | null>(null);
+  const guid = Number(jugadorTexto) > 0 ? Number(jugadorTexto) : 0;
+  const abrir: AbrirJugador = (p) => { setPista(p); setJugador(String(p.guid)); };
+  const seccion: SeccionPerfil = arenas ? 'arenas' : muertes ? 'muertes' : 'duelos';
+
   const pestanas = (
     <div className="segmentos ranking-vistas" role="tablist" aria-label="Tipo de ranking">
       <button type="button" role="tab" aria-selected={!arenas && !muertes} onClick={() => setVista('duelos')}>Duelos</button>
@@ -24,27 +35,26 @@ function Pagina() {
       <button type="button" role="tab" aria-selected={muertes} onClick={() => setVista('muertes')}>Muertes totales</button>
     </div>
   );
-  if (arenas) return <Arenas pestanas={pestanas} />;
-  if (muertes) return <Muertes pestanas={pestanas} />;
-  return <Rankings pestanas={pestanas} />;
+  return (
+    <>
+      {arenas ? <Arenas pestanas={pestanas} onOpen={abrir} /> : muertes ? <Muertes pestanas={pestanas} onOpen={abrir} /> : <Rankings pestanas={pestanas} onOpen={abrir} />}
+      <Perfil guid={guid} pista={pista?.guid === guid ? pista : null} inicial={seccion} onClose={() => setJugador('')} onOpen={abrir} />
+    </>
+  );
 }
 
-/** Retrato de la raza (con su género). Si la raza no se reconoce no se muestra nada.
- *  alt vacío: la raza ya aparece escrita al lado. */
-function Retrato({ p, className }: { p: RankPlayer; className: string }) {
-  const src = retratoRazaNombre(p.raceName, p.gender);
-  return src ? <img className={className} src={src} alt="" width={95} height={95} decoding="async" /> : null;
-}
-
-function Rankings({ pestanas }: { pestanas: ReactNode }) {
+function Rankings({ pestanas, onOpen }: { pestanas: ReactNode; onOpen: AbrirJugador }) {
   const [top, setTop] = useState<10 | 50>(10);
   const [texto, setTexto] = useState('');
   const q = useDebounced(texto.trim(), 300);
   const buscando = q.length >= 2;
-  const [abierto, setAbierto] = useState<RankPlayer | null>(null);
+  const estado = useEstadoRanking();
 
-  const ranking = useAsync(() => endpoints.rankings(top), [top]);
-  const busqueda = useAsync(() => (buscando ? endpoints.rankingSearch(q) : Promise.resolve([] as RankPlayer[])), [q]);
+  const ranking = useAsync(() => (estado.listo ? endpoints.rankings(top, estado.consulta) : Promise.resolve([] as RankPlayer[])), [top, estado.clave]);
+  const busqueda = useAsync(
+    () => (buscando && estado.listo ? endpoints.rankingSearch(q, estado.consulta) : Promise.resolve([] as RankPlayer[])),
+    [q, estado.clave],
+  );
 
   const lista = buscando ? busqueda : ranking;
   const jugadores = lista.data ?? [];
@@ -56,7 +66,7 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
       <div className="encabezado">
         <div>
           <h1 className="titulo-pagina">PVP Rankings</h1>
-          <p className="texto-guia">Los mejores duelistas del servidor, por duelos válidos ganados. Elige un jugador para ver contra quién ha peleado.</p>
+          <p className="texto-guia">Los mejores duelistas del servidor, por duelos válidos ganados. Elige un jugador para ver su ficha y contra quién ha peleado.</p>
         </div>
         <div className="entrada-con-icono ranking-busqueda">
           <LuSearch aria-hidden="true" />
@@ -72,8 +82,12 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
         </div>
       </div>
       {pestanas}
+      <Actividad onOpen={onOpen} />
+      <Controles estado={estado} que="los duelos válidos" />
 
-      {lista.error ? (
+      {!estado.listo ? (
+        <Vacio icon={<LuSwords />} title="Todavía no hay temporadas cerradas">La primera se guarda al terminar el mes en curso.</Vacio>
+      ) : lista.error ? (
         <Aviso kind="error">
           No pudimos cargar el ranking. {lista.error.message}{' '}
           <button type="button" className="btn btn-secundario btn-chico" onClick={lista.reload}>Reintentar</button>
@@ -84,9 +98,7 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
           {Array.from({ length: 5 }, (_, i) => <div key={i} className="esqueleto" style={{ height: 44 }} />)}
         </div>
       ) : jugadores.length === 0 ? (
-        buscando
-          ? <Vacio icon={<LuSearch />} title={`Ningún duelista coincide con «${q}»`} />
-          : <Vacio icon={<LuSwords />} title="Todavía no hay duelos válidos registrados" />
+        <Vacio icon={buscando ? <LuSearch /> : <LuSwords />} title={textoVacio(estado, buscando, q, 'duelista', 'Todavía no hay duelos válidos registrados')} />
       ) : (
         <>
           {buscando && <p className="texto-meta resultados" aria-live="polite">{jugadores.length === 1 ? '1 jugador encontrado' : `${n(jugadores.length)} jugadores encontrados`}</p>}
@@ -98,7 +110,7 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
                 const retrato = retratoRazaNombre(p.raceName, p.gender);
                 return (
                   <li key={p.guid}>
-                    <button type="button" className="podio-carta" style={{ ['--tono' as string]: m.tono }} onClick={() => setAbierto(p)}>
+                    <button type="button" className="podio-carta" style={{ ['--tono' as string]: m.tono }} onClick={() => onOpen(p)}>
                       {/* Con retrato, la corona o medalla pasa a ser una insignia en la esquina */}
                       <span className={'podio-icono' + (retrato ? ' con-retrato' : '')} aria-hidden="true">
                         {retrato && <img src={retrato} alt="" width={95} height={95} decoding="async" />}
@@ -118,7 +130,7 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
             </ol>
           )}
 
-          {tabla.length > 0 && <Tabla jugadores={tabla} onOpen={setAbierto} />}
+          {tabla.length > 0 && <Tabla jugadores={tabla} onOpen={onOpen} />}
 
           {!buscando && (
             <div className="ranking-pie">
@@ -129,8 +141,6 @@ function Rankings({ pestanas }: { pestanas: ReactNode }) {
           )}
         </>
       )}
-
-      <Detalle jugador={abierto} onClose={() => setAbierto(null)} />
     </>
   );
 }
@@ -173,105 +183,6 @@ function Tabla({ jugadores, onOpen }: { jugadores: RankPlayer[]; onOpen: (p: Ran
         </tbody>
       </table>
     </div>
-  );
-}
-
-/* ------------------------------ Detalle del jugador ------------------------------ */
-
-function Detalle({ jugador, onClose }: { jugador: RankPlayer | null; onClose: () => void }) {
-  if (!jugador) return <Sheet open={false} onClose={onClose} header={null} label="">{null}</Sheet>;
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      label={`Duelos de ${jugador.name}`}
-      header={
-        <div className="detalle-jugador">
-          <Retrato p={jugador} className="detalle-retrato" />
-          <div className="detalle-textos">
-            <h2 className="titulo-seccion" style={{ color: colorClaseNombre(jugador.className) }}>{jugador.name}</h2>
-            <p className="texto-meta">Puesto <strong className="puesto num">#{jugador.position}</strong> · Nivel {jugador.level} · {jugador.raceName} · {jugador.className}</p>
-          </div>
-        </div>
-      }
-    >
-      <Resumen key={jugador.guid} guid={jugador.guid} />
-    </Sheet>
-  );
-}
-
-function Resumen({ guid }: { guid: number }) {
-  const datos = useAsync(() => endpoints.rankingPlayer(guid), [guid]);
-  const p = datos.data;
-
-  if (datos.error) {
-    return (
-      <Aviso kind="error">
-        {datos.error.message}{' '}
-        <button type="button" className="btn btn-secundario btn-chico" onClick={datos.reload}>Reintentar</button>
-      </Aviso>
-    );
-  }
-
-  return (
-    <div className="detalle-cuerpo">
-      <dl className="cifras">
-        <div><dt>Ganados</dt><dd className="num gana">{p ? n(p.won) : '…'}</dd></div>
-        <div><dt>Perdidos</dt><dd className="num pierde">{p ? n(p.lost) : '…'}</dd></div>
-        <div><dt>% victorias</dt><dd className="num">{p ? pct(p.won, p.lost) : '…'}</dd></div>
-        <div><dt title="Jugadores distintos contra los que ha tenido duelos válidos">Rivales</dt><dd className="num">{p ? n(p.rivals) : '…'}</dd></div>
-      </dl>
-      <Rivales guid={guid} side="won" titulo="A quién ha derrotado más veces" vacio="Todavía no ha ganado ningún duelo válido." />
-      <Rivales guid={guid} side="lost" titulo="Quién lo ha derrotado más veces" vacio="Nadie lo ha derrotado en un duelo válido." />
-    </div>
-  );
-}
-
-function Rivales({ guid, side, titulo, vacio }: { guid: number; side: 'won' | 'lost'; titulo: string; vacio: string }) {
-  const [pagina, setPagina] = useState(1);
-  const datos = useAsync(() => endpoints.rankingRivals(guid, side, pagina), [guid, side, pagina]);
-  const d = datos.data;
-
-  return (
-    <section className="rivales" aria-label={titulo}>
-      <h3 className="rivales-titulo">{titulo}</h3>
-      {datos.error ? (
-        <Aviso kind="error">
-          {datos.error.message}{' '}
-          <button type="button" className="btn btn-secundario btn-chico" onClick={datos.reload}>Reintentar</button>
-        </Aviso>
-      ) : !d ? (
-        <div aria-hidden="true" style={{ display: 'grid', gap: 6 }}>
-          {[0, 1, 2].map((i) => <div key={i} className="esqueleto" style={{ height: 30 }} />)}
-        </div>
-      ) : d.total === 0 ? (
-        <p className="texto-meta">{vacio}</p>
-      ) : (
-        <>
-          <ol className="rivales-lista" start={(d.page - 1) * 10 + 1} aria-busy={datos.loading}>
-            {d.rivals.map((r) => (
-              <li key={r.guid}>
-                <span style={{ color: colorClaseNombre(r.className) }}>{r.name}</span>
-                <span className={'num ' + (side === 'won' ? 'gana' : 'pierde')}>
-                  {r.times === 1 ? '1 vez' : `${n(r.times)} veces`}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {d.pages > 1 && (
-            <div className="paginas">
-              <button type="button" className="btn btn-fantasma btn-chico" disabled={d.page <= 1 || datos.loading} onClick={() => setPagina(d.page - 1)}>
-                <LuChevronLeft aria-hidden="true" /> Anterior
-              </button>
-              <span className="texto-meta num">Página {d.page} de {d.pages}</span>
-              <button type="button" className="btn btn-fantasma btn-chico" disabled={d.page >= d.pages || datos.loading} onClick={() => setPagina(d.page + 1)}>
-                Siguiente <LuChevronRight aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </section>
   );
 }
 

@@ -5,11 +5,15 @@
 //
 //   /                -> public/index.html             (express.static)
 //   /auth/login      -> public/auth/login/index.html  (express.static, antes que el router)
+//   /auth/clave      -> public/auth/clave/index.html     (express.static, paso 2 del login)
+//   /auth/recuperar  -> public/auth/recuperar/index.html (express.static)
 //   /auth/register   -> views/registro.html           (sendFile)
 //   /tienda          -> views/tienda.html             (sendFile)
 //   /servicios       -> views/services.html           (sendFile)
 //   /rankings        -> views/rankings.html           (sendFile)
 //   /admin           -> views/admin.html              (sendFile)
+//   /admin/solicitudes -> views/solicitudes.html      (sendFile)
+//   /cambiar-clave   -> views/cambiar-clave.html      (sendFile)
 //
 // Uso:  npm run build          (escribe en ..)
 //       npm run build:local    (escribe en ./dist para revisar antes)
@@ -36,11 +40,15 @@ const pages = {
     preloadDisplay: true,
   },
   login: { out: 'public/auth/login/index.html', title: 'Iniciar sesión · Wow One', preloadDisplay: true },
+  clave: { out: 'public/auth/clave/index.html', title: 'Tu contraseña · Wow One', preloadDisplay: true },
+  recuperar: { out: 'public/auth/recuperar/index.html', title: 'Recuperar cuenta · Wow One', preloadDisplay: true },
+  'cambiar-clave': { out: 'views/cambiar-clave.html', title: 'Crea tu contraseña · Wow One', preloadDisplay: true },
   register: { out: 'views/registro.html', title: 'Crear cuenta · Wow One', preloadDisplay: true },
   store: { out: 'views/tienda.html', title: 'Tienda · Wow One' },
   services: { out: 'views/services.html', title: 'Servicios · Wow One' },
   rankings: { out: 'views/rankings.html', title: 'PVP Rankings · Wow One' },
   admin: { out: 'views/admin.html', title: 'Administración · Wow One' },
+  solicitudes: { out: 'views/solicitudes.html', title: 'Solicitudes · Wow One' },
 };
 
 const entryPoints = Object.fromEntries(

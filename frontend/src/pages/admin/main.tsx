@@ -5,6 +5,7 @@ import { useAsync, useDebounced, useQueryParam } from '../../lib/hooks';
 import { estrellas, n } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Giro, Ranura, Sheet, Tokens, Vacio, useConfirm, useToast } from '../../ui/ui';
+import { PestanasAdmin, type SeccionAdmin } from './pestanas';
 import './admin.css';
 
 // Debe coincidir con las categorías que ya usaba el panel anterior.
@@ -17,15 +18,17 @@ const CATEGORIAS = [
 
 const activo = (it: Item) => Number(it.estado) === 1;
 
-/** Dos vistas: objetos de la tienda (como antes) y compras de profesiones que un GM debe entregar. */
+/** Dos vistas: objetos de la tienda (como antes) y compras de profesiones que un GM debe entregar.
+ *  Solicitudes (contraseñas olvidadas) es una página aparte: /admin/solicitudes. */
 function Admin() {
   const [vista, setVista] = useQueryParam('vista');
+  function ir(s: SeccionAdmin) {
+    if (s === 'solicitudes') location.href = '/admin/solicitudes';
+    else setVista(s === 'profesiones' ? 'profesiones' : '');
+  }
   return (
     <>
-      <div className="segmentos pestanas-admin" role="tablist" aria-label="Secciones de administración">
-        <button type="button" role="tab" aria-selected={vista !== 'profesiones'} onClick={() => setVista('')}>Objetos de la tienda</button>
-        <button type="button" role="tab" aria-selected={vista === 'profesiones'} onClick={() => setVista('profesiones')}>Profesiones por entregar</button>
-      </div>
+      <PestanasAdmin actual={vista === 'profesiones' ? 'profesiones' : 'objetos'} onIr={ir} />
       {vista === 'profesiones' ? <Profesiones /> : <Objetos />}
     </>
   );

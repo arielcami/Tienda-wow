@@ -16,16 +16,23 @@ function recientes(ip) {
     return lista;
 }
 
-/** ¿Esta IP ya creó el máximo de cuentas en la última hora? */
-export function registrationBlocked(ip) {
-    return recientes(String(ip)).length >= MAX_PER_IP;
-}
-
-/** Anota una cuenta creada desde esta IP. */
-export function noteRegistration(ip) {
+/**
+ * Aparta un cupo para esta IP ANTES de crear la cuenta. Devuelve false si ya usó el máximo.
+ * Así, muchos registros enviados a la vez no pasan todos antes de que se anote el primero.
+ */
+export function reserveRegistration(ip) {
     const lista = recientes(String(ip));
+    if (lista.length >= MAX_PER_IP) return false;
     lista.push(Date.now());
     registros.set(String(ip), lista);
+    return true;
+}
+
+/** Devuelve el cupo si al final la cuenta no se creó. */
+export function releaseRegistration(ip) {
+    const lista = recientes(String(ip));
+    lista.pop();
+    if (lista.length === 0) registros.delete(String(ip));
 }
 
 // Limpieza periódica para que el mapa no crezca sin límite
