@@ -6,6 +6,7 @@ import { estrellas, n } from '../../lib/wow';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Giro, Ranura, Sheet, Tokens, Vacio, useConfirm, useToast } from '../../ui/ui';
 import { PestanasAdmin, type SeccionAdmin } from './pestanas';
+import { TokensCuentas } from './tokens';
 import './admin.css';
 
 // Debe coincidir con las categorías que ya usaba el panel anterior.
@@ -18,18 +19,19 @@ const CATEGORIAS = [
 
 const activo = (it: Item) => Number(it.estado) === 1;
 
-/** Dos vistas: objetos de la tienda (como antes) y compras de profesiones que un GM debe entregar.
+/** Tres vistas: objetos de la tienda, compras de profesiones que un GM debe entregar y tokens de las cuentas.
  *  Solicitudes (contraseñas olvidadas) es una página aparte: /admin/solicitudes. */
 function Admin() {
   const [vista, setVista] = useQueryParam('vista');
+  const actual = vista === 'profesiones' || vista === 'tokens' ? vista : 'objetos';
   function ir(s: SeccionAdmin) {
     if (s === 'solicitudes') location.href = '/admin/solicitudes';
-    else setVista(s === 'profesiones' ? 'profesiones' : '');
+    else setVista(s === 'objetos' ? '' : s);
   }
   return (
     <>
-      <PestanasAdmin actual={vista === 'profesiones' ? 'profesiones' : 'objetos'} onIr={ir} />
-      {vista === 'profesiones' ? <Profesiones /> : <Objetos />}
+      <PestanasAdmin actual={actual} onIr={ir} />
+      {actual === 'profesiones' ? <Profesiones /> : actual === 'tokens' ? <TokensCuentas /> : <Objetos />}
     </>
   );
 }

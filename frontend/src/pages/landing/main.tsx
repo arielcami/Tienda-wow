@@ -1,33 +1,41 @@
-import { useState } from 'react';
-import { LuCheck, LuCopy, LuSwords, LuWandSparkles } from 'react-icons/lu';
+import { useEffect, useState } from 'react';
+import { LuChevronDown, LuSwords, LuWandSparkles } from 'react-icons/lu';
 import { CabeceraPublica, CirculoRunico, mountPublic, useSiteYSesion } from '../../public/public';
+import { Realmlist } from '../../public/realmlist';
 import { Marco } from '../../ui/ambiente';
 import { Marca } from '../../ui/marca';
+import { estadoServidor, type EstadoServidor } from '../../lib/site';
+import { n } from '../../lib/wow';
 import './landing.css';
 
-function Realmlist({ valor }: { valor: string }) {
-  const linea = `set realmlist ${valor}`;
-  const [copiado, setCopiado] = useState(false);
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(linea);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 2000);
-    } catch { /* el texto sigue visible para copiarlo a mano */ }
-  }
+/** Encendido o apagado y cuántos hay jugando. Se actualiza cada minuto; si no se puede consultar, no se muestra nada. */
+function EstadoDelServidor() {
+  const [estado, setEstado] = useState<EstadoServidor | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    const consultar = () => { if (!document.hidden) estadoServidor().then((e) => { if (vivo) setEstado(e); }); };
+    consultar();
+    const cada = setInterval(consultar, 60_000);
+    document.addEventListener('visibilitychange', consultar);
+    return () => { vivo = false; clearInterval(cada); document.removeEventListener('visibilitychange', consultar); };
+  }, []);
+
   return (
-    <div className="realmlist">
-      <code>{linea}</code>
-      <button type="button" className="btn btn-secundario btn-chico" onClick={copiar} aria-live="polite">
-        {copiado ? <><LuCheck aria-hidden="true" /> Copiado</> : <><LuCopy aria-hidden="true" /> Copiar</>}
-      </button>
-    </div>
+    <p className="heroe-estado" role="status">
+      {estado && (
+        <span className={'estado-servidor ' + (estado.online ? 'encendido' : 'apagado')}>
+          <strong>{estado.online ? 'Servidor encendido' : 'Servidor apagado'}</strong>
+          {estado.online && (
+            <span className="num">{estado.players === 1 ? '1 jugador conectado' : `${n(estado.players)} jugadores conectados`}</span>
+          )}
+        </span>
+      )}
+    </p>
   );
 }
 
 function Portada() {
   const { site, usuario } = useSiteYSesion();
-  const realmlist = site?.realmlist?.trim();
 
   return (
     <>
@@ -41,6 +49,7 @@ function Portada() {
           <p className="heroe-bajada">
             Servidor de Wrath of the Lich King, parche 3.3.5a. Una sola cuenta para el juego y para la tienda.
           </p>
+          <EstadoDelServidor />
           <div className="heroe-acciones">
             {usuario ? (
               <a className="btn btn-primario btn-grande" href="/tienda">Ir a la tienda</a>
@@ -51,6 +60,10 @@ function Portada() {
               </>
             )}
           </div>
+          <a className="heroe-bajar" href="#empezar">
+            Cómo empezar a jugar
+            <LuChevronDown aria-hidden="true" />
+          </a>
         </section>
       </div>
 
@@ -74,7 +87,7 @@ function Portada() {
                 <p>
                   Abre <code>realmlist.wtf</code> en la carpeta <code>Data/esES</code> o <code>Data/esMX</code> de tu cliente y reemplaza su contenido por esta línea:
                 </p>
-                {realmlist ? <Realmlist valor={realmlist} /> : <p className="texto-meta">La dirección del servidor se publicará aquí muy pronto.</p>}
+                <Realmlist />
               </Marco>
             </li>
             <li>

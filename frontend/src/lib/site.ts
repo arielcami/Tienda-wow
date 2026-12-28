@@ -1,9 +1,9 @@
 // Datos editables del sitio. Viven en public/site.json para que puedas cambiarlos
-// (por ejemplo el realmlist) sin volver a compilar.
+// (por ejemplo el enlace de Discord) sin volver a compilar.
 
-export type Site = { nombre: string; realmlist: string; descargaCliente: string; discord: string };
+export type Site = { nombre: string; descargaCliente: string; discord: string };
 
-const porDefecto: Site = { nombre: 'Wow One', realmlist: '', descargaCliente: '', discord: '' };
+const porDefecto: Site = { nombre: 'Wow One', descargaCliente: '', discord: '' };
 
 let cache: Promise<Site> | null = null;
 
@@ -24,6 +24,28 @@ export async function sesionActual(): Promise<string | null> {
     if (r.type === 'opaqueredirect' || !r.ok) return null;
     const d = await r.json();
     return d?.username ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Dirección del servidor, de la tabla realmlist; vacía si no hay o si la tienda no pudo consultarla. */
+export async function direccionRealmlist(): Promise<string> {
+  try {
+    const r = await fetch('/api/realmlist', { headers: { Accept: 'application/json' } });
+    return r.ok ? (await r.json()).address ?? '' : '';
+  } catch {
+    return '';
+  }
+}
+
+export type EstadoServidor = { online: boolean; players: number };
+
+/** Estado del servidor del juego; null si la tienda no pudo consultarlo. */
+export async function estadoServidor(): Promise<EstadoServidor | null> {
+  try {
+    const r = await fetch('/api/status', { headers: { Accept: 'application/json' } });
+    return r.ok ? await r.json() : null;
   } catch {
     return null;
   }

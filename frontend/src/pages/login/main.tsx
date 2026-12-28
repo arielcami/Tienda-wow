@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { guardarCuenta, leerCuenta } from '../../lib/cuenta';
 import { sesionActual } from '../../lib/site';
 import { PaginaAcceso, mountPublic } from '../../public/public';
+import { Realmlist } from '../../public/realmlist';
 import { Aviso } from '../../ui/ui';
 
 // Paso 1 de 2: solo la cuenta. No se consulta al servidor, así que no dice si la cuenta existe.
@@ -37,6 +38,7 @@ function Login() {
         <button type="submit" className="btn btn-primario btn-bloque" disabled={!usuario.trim()}>Continuar</button>
       </form>
       <p className="acceso-alterno">¿Aún no tienes cuenta? <a href="/auth/register">Crea una</a></p>
+      <div className="acceso-realmlist"><Realmlist /></div>
     </PaginaAcceso>
   );
 }

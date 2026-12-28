@@ -7,6 +7,7 @@ import { cleanEmail } from '../util/email.js';
 import { calculateVerifier } from '../util/srp6Util.js';
 import { reservePasswordChange, clearPasswordChangeFailures } from '../util/loginLimiter.js';
 import { markPasswordChanged } from '../util/accountGuard.js';
+import { listPurchases } from '../models/purchaseHistoryModel.js';
 
 // Misma regla que en el registro: 8 a 16 caracteres simples (el cliente 3.3.5a admite hasta 16)
 const PASSWORD_RE = /^[\x20-\x7E]{8,16}$/;
@@ -79,6 +80,16 @@ router.get('/info', async (req, res) => {
     } catch (error) {
         console.error('Error obteniendo información de cuenta:', error);
         res.status(500).json({ error: 'Error interno del servidor' });
+    }
+});
+
+// Historial de compras de la cuenta: objetos y servicios, de la más reciente a la más antigua
+router.get('/purchases', async (req, res) => {
+    try {
+        res.json({ success: true, ...(await listPurchases(req.session.user.accountId)) });
+    } catch (error) {
+        console.error('Error obteniendo historial de compras:', error);
+        res.status(500).json({ success: false, error: 'Error del servidor' });
     }
 });
 

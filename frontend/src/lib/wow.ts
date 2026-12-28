@@ -86,3 +86,15 @@ export function n(num: number) {
   return (Number(num) || 0).toLocaleString('es');
 }
 
+
+// Iconos de profesión en /assets/profession_icons. La clave es la de util/professions.js
+const archivosProfesion: Record<string, string> = {
+  peleteria: 'leatherworking', sastreria: 'tailoring', encantamiento: 'enchanting', herboristeria: 'herbalism',
+  alquimia: 'alchemy', ingenieria: 'engineering', joyeria: 'jewelcrafting', herreria: 'blacksmithing',
+  inscripcion: 'inscription', mineria: 'mining', desuello: 'skinning',
+  cocina: 'cooking', auxilios: 'firstaid', pesca: 'fishing',
+};
+/** Icono de la profesión a partir de su clave (peleteria, herreria...). null si no se reconoce. */
+export function iconoProfesion(clave: string) {
+  return archivosProfesion[clave] ? `/assets/profession_icons/${archivosProfesion[clave]}.png` : null;
+}

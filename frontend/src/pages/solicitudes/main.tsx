@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuCopy, LuKeyRound, LuMailQuestion, LuTrash2 } from 'react-icons/lu';
 import { endpoints, mensajeDe, type PasswordRequest, type PasswordRequestStatus } from '../../lib/api';
+import { copiarTexto } from '../../lib/copiar';
 import { useAsync } from '../../lib/hooks';
 import { AppPage, mount } from '../../shell/shell';
 import { Aviso, Giro, Vacio, useConfirm, useToast } from '../../ui/ui';
@@ -22,7 +23,7 @@ function fecha(v: string | null) {
 
 function ir(s: SeccionAdmin) {
   if (s === 'objetos') location.href = '/admin';
-  if (s === 'profesiones') location.href = '/admin?vista=profesiones';
+  if (s === 'profesiones' || s === 'tokens') location.href = `/admin?vista=${s}`;
 }
 
 const nombreDe = (s: PasswordRequest) => s.account_name ?? `Cuenta ${s.accountId}`;
@@ -41,28 +42,6 @@ function Correo({ s }: { s: PasswordRequest }) {
       )}
     </div>
   );
-}
-
-/** Copia sin tocar la selección visible de la página. */
-async function copiarTexto(texto: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(texto);
-    return true;
-  } catch {
-    // Sin HTTPS (por ejemplo, entrando por la IP) el navegador no ofrece el portapapeles moderno:
-    // se copia desde un campo fuera de la pantalla y se devuelve el foco a donde estaba.
-    const foco = document.activeElement as HTMLElement | null;
-    const aux = document.createElement('textarea');
-    aux.value = texto;
-    aux.readOnly = true;
-    aux.style.cssText = 'position:fixed;top:0;left:-9999px';
-    document.body.append(aux);
-    aux.select();
-    const ok = document.execCommand('copy');
-    aux.remove();
-    foco?.focus({ preventScroll: true });
-    return ok;
-  }
 }
 
 /** La clave nueva: un clic la copia y el aviso sale junto al cursor. */

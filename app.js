@@ -22,7 +22,10 @@ import arenaRoutes from './routes/arenaRoutes.js';
 import killRoutes from './routes/killRoutes.js';
 import pvpRoutes from './routes/pvpRoutes.js';
 import passwordRequestRoutes from './routes/passwordRequestRoutes.js';
+import tokenRoutes from './routes/tokenRoutes.js';
 import { iniciarTemporadas } from './services/temporadas.js';
+import { serverStatus } from './services/serverStatus.js';
+import { realmlistAddress } from './services/realmlist.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -123,11 +126,32 @@ app.get('/api/admin/check', requireAuth, (req, res) => {
     res.json({ isAdmin: esAdmin(req.session.user) });
 });
 
+// Estado del servidor del juego para la página principal (pública, sin sesión)
+app.get('/api/status', async (req, res) => {
+    try {
+        res.json({ success: true, ...(await serverStatus()) });
+    } catch (error) {
+        console.error('Error consultando el estado del servidor:', error);
+        res.status(500).json({ success: false, error: 'Error del servidor' });
+    }
+});
+
+// Dirección para realmlist.wtf, en el login y en la portada (pública, sin sesión)
+app.get('/api/realmlist', async (req, res) => {
+    try {
+        res.json({ success: true, address: await realmlistAddress() });
+    } catch (error) {
+        console.error('Error consultando el realmlist:', error);
+        res.status(500).json({ success: false, error: 'Error del servidor' });
+    }
+});
+
 // Usar rutas
 app.use('/auth', authRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/purchase', purchaseRoutes);
 app.use('/api/admin/password-requests', requireAdmin, passwordRequestRoutes);
+app.use('/api/admin/tokens', requireAdmin, tokenRoutes);
 app.use('/api/admin', requireAdmin, adminRoutes);
 app.use('/api/services', requireAuth, servicesRoutes);
 app.use('/api/account', requireAuth, accountRoutes);

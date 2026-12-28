@@ -19,10 +19,12 @@ Los scripts, estilos y fuentes van en `public/assets/`.
 
 ## Cambiar textos sin compilar
 
-`public/site.json` guarda el realmlist, el enlace de descarga del cliente y el Discord. Edítalo y recarga la página.
+`public/site.json` guarda el enlace de descarga del cliente y el Discord. Edítalo y recarga la página.
+
+El realmlist no va aquí: el login y la portada muestran `address` de la tabla `realmlist` (`id = 1`) de la base de datos auth.
 
 ```json
-{ "nombre": "Wow One", "realmlist": "logon.tuservidor.com", "descargaCliente": "", "discord": "" }
+{ "nombre": "Wow One", "descargaCliente": "", "discord": "" }
 ```
 
 ## Compilar después de cambiar el código

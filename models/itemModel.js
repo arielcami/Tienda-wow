@@ -13,6 +13,28 @@ function entryValido(valor) {
     return Number(valor);
 }
 
+// Guarda la compra con la cuenta y el precio pagado (los usa el historial de Mi cuenta).
+// Si aún no se ejecutó "Crear tablas Tokens e Historial.SQL", esas columnas no existen:
+// se guarda como antes, para que la tienda siga vendiendo, y se avisa en el log.
+async function guardarCompra(connection, { accountId, characterGuid, characterName, itemEntry, itemCost }) {
+    try {
+        const [compra] = await connection.execute(
+            `INSERT INTO aa_tienda_purchases (playerId, playerName, purchase, amount, estado, rated, accountId, price_paid)
+             VALUES (?, ?, ?, 1, 1, 1, ?, ?)`,
+            [characterGuid, characterName, itemEntry, accountId, itemCost]
+        );
+        return compra;
+    } catch (error) {
+        if (error.code !== 'ER_BAD_FIELD_ERROR') throw error;
+        console.error('[AVISO] Compra guardada sin precio: ejecuta "Crear tablas Tokens e Historial.SQL" en la DB characters.');
+        const [compra] = await connection.execute(
+            'INSERT INTO aa_tienda_purchases (playerId, playerName, purchase, amount, estado, rated) VALUES (?, ?, ?, 1, 1, 1)',
+            [characterGuid, characterName, itemEntry]
+        );
+        return compra;
+    }
+}
+
 class ItemModel {
 
     // Obtener TODOS los items activos
@@ -252,10 +274,7 @@ class ItemModel {
             );
             const newTokenBalance = balanceRows[0].tokens;
 
-            const [compra] = await connection.execute(
-                'INSERT INTO aa_tienda_purchases (playerId, playerName, purchase, amount, estado, rated) VALUES (?, ?, ?, 1, 1, 1)',
-                [characterGuid, characterName, itemEntry]
-            );
+            const compra = await guardarCompra(connection, { accountId, characterGuid, characterName, itemEntry, itemCost });
 
             await connection.execute(
                 `INSERT INTO aa_store_item_ratings (item_entry, account_id, character_guid, rating) 

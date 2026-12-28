@@ -5,7 +5,7 @@ import {
 } from 'react-icons/lu';
 import { endpoints, mensajeDe, type Service, type ServiceCharacter } from '../../lib/api';
 import { useAsync, useQueryParam } from '../../lib/hooks';
-import { colorClase, n, nombreClase, nombreRaza, oro } from '../../lib/wow';
+import { colorClase, n, nombreClase, nombreRaza, iconoProfesion, oro } from '../../lib/wow';
 import { AppPage, mount, useSession } from '../../shell/shell';
 import { Aviso, Giro, RetratoPersonaje, Sheet, Tokens, Vacio, useToast } from '../../ui/ui';
 import './services.css';
@@ -46,6 +46,12 @@ function condiciones(s: Service): string[] {
     out.push('Cocina, Primeros auxilios y Pesca son secundarias: no cuentan para ese límite y tienen su propio precio.');
   }
   return out;
+}
+
+/** Icono de la profesión. alt vacío: el nombre ya aparece escrito al lado. */
+function IconoProfesion({ clave }: { clave: string }) {
+  const src = iconoProfesion(clave);
+  return src ? <img className="opcion-profesion-icono" src={src} alt="" width={40} height={40} decoding="async" /> : null;
 }
 
 function Servicios() {
@@ -254,6 +260,7 @@ function Detalle({ servicio, onClose, onDone }: { servicio: Service | null; onCl
               {(profesiones.data ?? []).map((p) => (
                 <button key={p.key} type="button" role="radio" aria-checked={prof === p.key} className="opcion" onClick={() => setProf(p.key)}>
                   <span className="opcion-marca" aria-hidden="true" />
+                  <IconoProfesion clave={p.key} />
                   <span className="opcion-texto"><strong>{p.name}</strong><span className="texto-meta">{p.secondary ? 'Secundaria · ' : ''}{n(p.tokenCost ?? precioBase)} tokens</span></span>
                 </button>
               ))}

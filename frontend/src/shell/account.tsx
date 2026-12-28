@@ -14,7 +14,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Dialog open={open} onClose={onClose} title="Mi cuenta" wide locked={busy}>
       <div className="segmentos" role="tablist" aria-label="Secciones de la cuenta">
-        {([['datos', 'Datos'], ['clave', 'Contraseña'], ['historial', 'Servicios comprados']] as const).map(([id, label]) => (
+        {([['datos', 'Datos'], ['clave', 'Contraseña'], ['historial', 'Compras']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -188,38 +188,40 @@ function fecha(v: unknown) {
   return isNaN(+d) ? String(v) : d.toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+const ESTADO_COMPRA = {
+  completed: '',
+  pending: 'Pendiente de entrega',
+  cancelled: 'Cancelada, tokens devueltos',
+  failed: 'En revisión: si no la recibiste, avisa a un GM',
+};
+
 function Historial() {
-  const { data, error, loading } = useAsync(endpoints.servicePurchases);
+  const { data, error, loading } = useAsync(endpoints.purchases);
   if (loading) return <div style={{ padding: 'var(--s-5) 0' }}><Giro label="Cargando historial" /></div>;
-  if (error) return <Aviso kind="error">No pudimos cargar tu historial. {error.message}</Aviso>;
-  if (!data?.length) {
+  if (error || !data) return <Aviso kind="error">No pudimos cargar tu historial. {error?.message}</Aviso>;
+  if (!data.purchases.length) {
     return (
-      <Vacio icon={<LuHistory />} title="Aún no compraste servicios">
-        <a href="/servicios">Ver servicios disponibles</a>
+      <Vacio icon={<LuHistory />} title="Aún no has comprado nada">
+        <a href="/tienda">Ir a la tienda</a>
       </Vacio>
     );
   }
   return (
-    <ul className="historial">
-      {data.map((p, i) => {
-        const personaje = p.character_name as string | undefined;
-        const costo = p.price_paid as number | undefined;
-        const cuando = fecha(p.completed_at ?? p.created_at);
-        const estado = p.status === 'pending' ? 'Pendiente de entrega'
-          : p.status === 'cancelled' ? 'Cancelada, tokens devueltos'
-          : p.status === 'failed' ? 'En revisión: si no se aplicó, avisa a un GM'
-          : '';
-        return (
-          <li key={i}>
+    <>
+      <ul className="historial">
+        {data.purchases.map((p) => (
+          <li key={p.kind + p.id}>
             <div>
-              <strong>{p.service_name}{p.profession_name ? `: ${p.profession_name}` : ''}</strong>
-              <span className="texto-meta">{personaje ? `Para ${personaje}` : ''}{personaje && cuando ? ', ' : ''}{cuando}</span>
-              {estado && <span className={'historial-estado ' + p.status}>{estado}</span>}
+              <strong>{p.name}</strong>
+              <span className="texto-meta">Para {p.character_name}, {fecha(p.created_at)}</span>
+              <span className="texto-meta num">{p.kind === 'item' ? 'Objeto' : 'Servicio'}, compra #{p.id}</span>
+              {ESTADO_COMPRA[p.status] && <span className={'historial-estado ' + p.status}>{ESTADO_COMPRA[p.status]}</span>}
             </div>
-            {costo != null && <Tokens value={Number(costo)} />}
+            {p.price_paid === null ? <span className="texto-meta">Precio no guardado</span> : <Tokens value={p.price_paid} />}
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+      {data.more && <p className="texto-meta">Se muestran tus compras más recientes.</p>}
+    </>
   );
 }

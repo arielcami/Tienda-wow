@@ -1,9 +1,11 @@
-.portada { position: relative; min-height: min(100svh, 60rem); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+/* No llena la pantalla: --asomo es lo que se deja abajo para que se vea el título de la sección siguiente.
+   Solo se recorta a los lados: en pantallas bajas el círculo rúnico sigue por detrás de ese título. */
+.portada { --asomo: 6rem; position: relative; min-height: min(100svh - var(--asomo), 60rem); display: grid; grid-template-rows: auto 1fr; overflow-x: clip; }
 
 /* Héroe centrado: el nombre del servidor en oro, sobre el círculo rúnico. */
 .heroe {
   position: relative; display: grid; justify-items: center; align-content: center; text-align: center;
-  gap: var(--s-4); padding: var(--s-7) var(--s-5) var(--s-9);
+  gap: clamp(var(--s-2), 1.9svh, var(--s-4)); padding: clamp(var(--s-3), 4svh, var(--s-7)) var(--s-5) var(--s-4);
 }
 .heroe > *:not(.heroe-runas) { position: relative; z-index: 1; }
 .heroe-runas { position: absolute; left: 50%; top: 46%; width: min(52rem, 125vw); aspect-ratio: 1; translate: -50% -50%; opacity: 0.75; animation: encender 2.4s var(--ease) both; }
@@ -11,7 +13,7 @@
 
 .heroe-titulo {
   font-family: var(--f-display); font-weight: 700; text-transform: uppercase;
-  font-size: clamp(3.5rem, 13vw, 10rem); line-height: 0.9; letter-spacing: 0.06em; padding-left: 0.06em;
+  font-size: clamp(3.5rem, min(13vw, 18svh), 10rem); line-height: 0.9; letter-spacing: 0.06em; padding-left: 0.06em;
   background: linear-gradient(180deg, #fffbe6 0%, #ffe680 30%, #ffd100 52%, #c98a00 74%, #7a4a00 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 3px 0 #3d2300) drop-shadow(0 6px 0 rgb(0 0 0 / 0.5)) drop-shadow(0 0 40px rgb(255 170 0 / 0.45));
@@ -22,11 +24,30 @@
 .heroe-lema { font-family: var(--f-display); font-style: italic; font-size: clamp(var(--t-24), 3vw, var(--t-36)); color: var(--texto); text-shadow: 0 2px 12px rgb(0 0 0 / 0.9); animation: aparecer-suave 0.9s 0.65s var(--ease) both; }
 .heroe-bajada { font-size: var(--t-18); line-height: 1.55; color: var(--texto-2); max-width: 36em; text-shadow: 0 1px 8px rgb(0 0 0 / 0.9); animation: aparecer-suave 0.9s 0.8s var(--ease) both; }
 .heroe-acciones { display: flex; gap: var(--s-3); flex-wrap: wrap; justify-content: center; margin-top: var(--s-3); animation: aparecer-suave 0.9s 0.95s var(--ease) both; }
+/* Enlace a la sección siguiente: la flecha baja y sube despacio. */
+.heroe-bajar {
+  display: inline-grid; justify-items: center; align-content: center; min-height: 2.75rem; padding: 0 var(--s-4);
+  font-weight: 500; line-height: 1.3; text-decoration: none; text-shadow: 0 1px 8px rgb(0 0 0 / 0.9); animation: aparecer-suave 0.9s 1.1s var(--ease) both;
+}
+.heroe-bajar svg { width: 1.75rem; height: 1.75rem; color: var(--oro); filter: drop-shadow(0 0 8px rgb(255 190 0 / 0.6)); animation: flotar 2.2s ease-in-out infinite; }
+@keyframes flotar { 50% { transform: translateY(6px); } }
+/* Alto fijo: la portada no salta cuando llega la respuesta. */
+.heroe-estado { min-height: 2.5rem; display: grid; place-items: center; }
+.estado-servidor {
+  display: inline-flex; align-items: center; gap: var(--s-3); min-height: 2.5rem; padding: 0 var(--s-4); border-radius: 999px;
+  background: rgb(12 8 6 / 0.8); border: 1px solid var(--linea-fuerte); font-size: var(--t-14); white-space: nowrap; animation: aparecer-suave 0.5s var(--ease) both;
+}
+.estado-servidor::before { content: ''; flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--tono); }
+.estado-servidor strong { font-weight: 600; color: var(--tono); }
+.estado-servidor.encendido { --tono: var(--ok); }
+.estado-servidor.encendido::before { box-shadow: 0 0 0 3px var(--ok-velo), 0 0 8px var(--ok); }
+.estado-servidor.apagado { --tono: var(--error); }
 .btn-grande { --alto: 3.25rem; padding: 0 var(--s-6); font-size: var(--t-18); }
 @keyframes aparecer-suave { from { opacity: 0; transform: translateY(8px); } }
 
 /* Secciones */
 .seccion { position: relative; max-width: var(--ancho); margin: 0 auto; padding: var(--s-8) var(--s-5); display: grid; gap: var(--s-5); justify-items: center; }
+#empezar { padding-top: var(--s-6); }
 .seccion > .separador { width: min(20rem, 70vw); margin-bottom: var(--s-4); }
 .seccion-titulo {
   font-family: var(--f-display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; text-align: center;
@@ -50,13 +71,6 @@
 .paso-numero > span { transform: rotate(-45deg); font-family: var(--f-display); font-weight: 700; font-size: var(--t-24); color: #2b1800; }
 .paso code, .seccion code { font-family: var(--f-code); font-size: 0.88em; color: var(--oro-claro); background: rgb(255 209 0 / 0.08); border: 1px solid var(--linea); padding: 0.05em 0.35em; border-radius: 3px; }
 
-.realmlist {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
-  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border-radius: var(--r-control);
-  background: rgb(5 3 2 / 0.85); border: 1px solid var(--linea-fuerte); box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.6), 0 0 20px -8px rgb(255 190 0 / 0.5);
-}
-.realmlist code { background: none !important; border: 0 !important; padding: 0 !important; font-size: var(--t-14) !important; color: var(--oro) !important; overflow-x: auto; white-space: nowrap; }
-
 .tienda-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); width: 100%; }
 .oferta { border-radius: var(--r-panel); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: flex-start; }
 .oferta > *:not(.esq) { position: relative; z-index: 2; }
@@ -79,6 +93,8 @@
   .pasos-portada, .tienda-columnas { grid-template-columns: 1fr; gap: var(--s-6); }
 }
 @media (max-width: 30rem) {
+  .portada { --asomo: 8rem; }
+  .estado-servidor { gap: var(--s-2); padding: 0 var(--s-3); }
   .heroe-acciones { width: 100%; }
   .heroe-acciones .btn { flex: 1; padding: 0 var(--s-3); }
   .pub-nav .btn-fantasma { display: none; }
@@ -86,8 +102,6 @@
   .seccion { padding: var(--s-7) var(--s-4); }
 }
 
-/* El bloque del realmlist no debe ensanchar la tarjeta: se ajusta y, si no cabe, se desplaza. */
+/* El bloque del realmlist no debe ensanchar la tarjeta. */
 .pasos-portada > li { min-width: 0; }
 .paso { grid-template-columns: minmax(0, 1fr); }
-.realmlist { min-width: 0; max-width: 100%; }
-.realmlist code { min-width: 0; flex: 1; }

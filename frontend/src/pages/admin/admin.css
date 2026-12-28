@@ -6,7 +6,7 @@
 .resumen dd { margin: 0; font-family: var(--f-display); font-size: var(--t-36); font-weight: 700; line-height: 1.1; color: var(--oro-claro); text-shadow: 0 0 20px rgb(255 190 0 / 0.35); }
 .resumen dd .tokens { font-weight: 500; }
 
-.pestanas-admin { max-width: 44rem; margin-bottom: var(--s-6); }
+.pestanas-admin { max-width: 54rem; margin-bottom: var(--s-6); }
 
 .barra-admin { display: flex; gap: var(--s-3); margin-bottom: var(--s-4); flex-wrap: wrap; }
 
@@ -47,6 +47,15 @@
 @keyframes aviso-copiado { 0% { opacity: 0; } 8%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .clave-cambiada { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ok); font-weight: 500; }
 
+/* Tokens de las cuentas */
+.titulo-tokens { margin: var(--s-7) 0 var(--s-4); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.celda-motivo { min-width: 14rem; overflow-wrap: anywhere; }
+.cambio-tokens { font-weight: 600; white-space: nowrap; }
+.cambio-tokens.mas { color: var(--ok); }
+.cambio-tokens.menos { color: var(--error); }
+.celda-fecha { white-space: nowrap; }
+.saldo-nuevo { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); color: var(--texto-2); }
+
 /* Editor */
 .formulario { display: grid; gap: var(--s-5); }
 .dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: start; }
@@ -70,6 +79,7 @@
   .resumen > div:nth-child(n + 3) { border-top: 1px solid var(--linea); }
 }
 @media (max-width: 36rem) {
+  .pestanas-admin { display: grid; grid-template-columns: 1fr 1fr; }
   .dos-columnas { grid-template-columns: 1fr; }
   .barra-admin .segmentos { min-width: 0 !important; width: 100%; }
 }

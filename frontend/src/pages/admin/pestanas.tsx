@@ -1,7 +1,7 @@
 import { endpoints } from '../../lib/api';
 import { useAsync } from '../../lib/hooks';
 
-export type SeccionAdmin = 'objetos' | 'profesiones' | 'solicitudes';
+export type SeccionAdmin = 'objetos' | 'profesiones' | 'tokens' | 'solicitudes';
 
 /** Pestañas de Administración. Solicitudes es una página aparte; `pendientes` evita pedir el número dos veces. */
 export function PestanasAdmin({ actual, onIr, pendientes }: { actual: SeccionAdmin; onIr: (s: SeccionAdmin) => void; pendientes?: number }) {
@@ -10,6 +10,7 @@ export function PestanasAdmin({ actual, onIr, pendientes }: { actual: SeccionAdm
   const pestanas: [SeccionAdmin, string][] = [
     ['objetos', 'Objetos de la tienda'],
     ['profesiones', 'Profesiones por entregar'],
+    ['tokens', 'Tokens'],
     ['solicitudes', 'Solicitudes'],
   ];
   return (

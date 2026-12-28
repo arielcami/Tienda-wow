@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { leerCuenta } from '../../lib/cuenta';
 import { sesionActual } from '../../lib/site';
 import { PaginaAcceso, mountPublic } from '../../public/public';
+import { Realmlist } from '../../public/realmlist';
 import { PasswordInput } from '../../ui/password';
 import { Aviso, Giro } from '../../ui/ui';
 
@@ -50,6 +51,7 @@ function Clave() {
         </button>
       </form>
       <p className="acceso-alterno"><a href="/auth/recuperar/">Olvidé mi contraseña</a></p>
+      <div className="acceso-realmlist"><Realmlist /></div>
     </PaginaAcceso>
   );
 }

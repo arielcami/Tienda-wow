@@ -122,14 +122,20 @@ export type AccountInfo = {
   muteby: string;
 };
 
-export type ServicePurchase = {
-  service_name: string;
-  service_type: string;
-  purchased_at?: string;
-  status?: 'pending' | 'completed' | 'cancelled' | 'failed';
-  profession_name?: string | null;
-  [k: string]: unknown;
+/** Historial de Mi cuenta: objetos y servicios juntos. */
+export type Purchase = {
+  kind: 'item' | 'service';
+  id: number;
+  name: string;
+  character_name: string;
+  /** null en las compras de objetos anteriores al historial: su precio no se guardaba. */
+  price_paid: number | null;
+  /** failed: el servidor del juego no confirmó la entrega y un GM debe revisarla. */
+  status: 'pending' | 'completed' | 'cancelled' | 'failed';
+  created_at: string;
 };
+/** more: hay compras más antiguas que no se incluyen. */
+export type PurchaseHistory = { purchases: Purchase[]; more: boolean };
 
 /** automatic: se entrega al instante al comprar (el personaje debe estar desconectado).
  *  secondary: profesión secundaria (Cocina, Primeros auxilios, Pesca); no cuenta para el límite de 2.
@@ -170,6 +176,22 @@ export type PasswordRequest = {
   new_password: string | null;
   handled_by: string | null;
   handled_at: string | null;
+  created_at: string;
+};
+
+/** Tokens desde Administración. */
+export type TokenAccount = { accountId: number; username: string; tokens: number };
+export type TokenLogEntry = {
+  id: number;
+  accountId: number;
+  /** null si la cuenta ya no existe. */
+  account_name: string | null;
+  /** Positivo: se dieron. Negativo: se quitaron. */
+  amount: number;
+  /** Saldo que quedó en la cuenta. */
+  balance: number;
+  reason: string;
+  handled_by: string;
   created_at: string;
 };
 
@@ -291,8 +313,8 @@ export const endpoints = {
       body: { characterGuid, serviceId, characterName, profession },
     }),
   professions: () => api<{ professions: Profession[] }>('/api/services/professions').then((r) => r.professions || []),
-  servicePurchases: () => api<{ purchases: ServicePurchase[] }>('/api/services/purchases').then((r) => r.purchases || []),
 
+  purchases: () => api<PurchaseHistory>('/api/account/purchases'),
   accountInfo: () => api<{ account: AccountInfo }>('/api/account/info').then((r) => r.account),
   changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
     api<{ message: string }>('/api/account/change-password', { body: { currentPassword, newPassword, confirmPassword } }),
@@ -344,5 +366,11 @@ export const endpoints = {
       api<{ requests: PasswordRequest[] }>(`/api/admin/password-requests?status=${status}`).then((r) => r.requests || []),
     resetPassword: (id: number) => api<{ message: string }>(`/api/admin/password-requests/${id}/reset`, { method: 'POST' }),
     discardPasswordRequest: (id: number) => api<{ message: string }>(`/api/admin/password-requests/${id}/discard`, { method: 'POST' }),
+    tokenAccounts: (q: string) => api<{ accounts: TokenAccount[] }>(`/api/admin/tokens/accounts?q=${encodeURIComponent(q)}`).then((r) => r.accounts || []),
+    /** Sin cuenta: los movimientos de todas. */
+    tokenLog: (accountId?: number) =>
+      api<{ entries: TokenLogEntry[] }>(`/api/admin/tokens/log${accountId ? `?account=${accountId}` : ''}`).then((r) => r.entries || []),
+    adjustTokens: (accountId: number, action: 'add' | 'remove', amount: number, reason: string) =>
+      api<{ tokens: number; message: string }>('/api/admin/tokens/adjust', { body: { accountId, action, amount, reason } }),
   },
 };
